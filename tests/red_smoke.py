@@ -25,12 +25,17 @@ async def run():
         initial = await core._load(packages)
         assert initial["loaded_packages"] == packages, initial
         old = bot.get_cog("Expenses")
-        await old.config.guild_from_id(42).channel_id.set(777)
+        await old.config.guild_from_id(42).aliases.set({"coc": "Clash of Clans"})
         reload_result = await core._reload(packages)
         assert reload_result["loaded_packages"] == packages, reload_result
         assert bot.get_cog("Expenses") is not old
-        assert await bot.get_cog("Expenses").config.guild_from_id(42).channel_id() == 777
-        assert all(bot.get_command(name) for name in ("broke", "compare", "post", "memechannel"))
+        assert await bot.get_cog("Expenses").config.guild_from_id(42).aliases() == {
+            "coc": "Clash of Clans"
+        }
+        assert all(
+            bot.get_command(name)
+            for name in ("broke", "compare", "post", "memechannel", "memedelete")
+        )
         await core._unload(packages)
         assert not bot.get_command("broke") and not bot.get_command("post")
 

@@ -3,7 +3,7 @@
 [![Tests und Deployment](https://github.com/imoDDomi/CS50_Final_Project_Discord_Bot/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/imoDDomi/CS50_Final_Project_Discord_Bot/actions/workflows/deploy.yml)
 [![MIT](https://img.shields.io/badge/Lizenz-MIT-36b69a)](LICENSE.MD)
 
-**Expenses** vergleicht Spielausgaben aus einem festgelegten Discord-Textkanal.
+**Expenses** vergleicht Spielausgaben aus dem jeweils aufgerufenen Discord-Textkanal.
 Ein Klick wechselt zwischen Übersicht, Spieltabelle und einzelnen Einträgen.
 **Memes** verlinkt auf Wunsch öffentliche Reddit-Beiträge. Beide Cogs lassen sich
 unabhängig voneinander laden.
@@ -136,16 +136,11 @@ Zugriff auf diesen Kanal.
 [p]load expenses
 ```
 
-4. Wähle mit **Server verwalten** genau einen Kanal pro Server.
+4. Starte die Auswertung direkt im gewünschten Server-Kanal (z. B. `[p]compare` oder `[p]broke @Mira`).
 
-```text
-[p]expensechannel #spielausgaben
-```
-
-Eine neue Auswahl ersetzt die alte. `[p]expensechannel off` deaktiviert die
-Auswertung. Außerhalb des ausgewählten Kanals, auch in Threads und DMs, gibt es
-keine Diagramme. Der Bot versucht, den Bericht nach zwei Minuten zu löschen.
-Mit **Nachrichten verwalten** entfernt er auch den erfolgreichen Befehlsaufruf.
+Die Auswertung liest und postet immer nur in dem Kanal, in dem der Befehl
+aufgerufen wurde (nicht in DMs). Der Bot versucht, den Bericht nach zwei Minuten
+zu löschen. Mit **Nachrichten verwalten** entfernt er auch den erfolgreichen Befehlsaufruf.
 
 Nach weiteren Deployments genügt **`[p]reload expenses`**. Für beide Cogs
 lautet der Befehl `[p]reload expenses memes`. Optional übernimmt das ein
@@ -169,7 +164,6 @@ für jeden Cog nur einen Installationsweg, damit Red die gewünschte Kopie lädt
 [p]repo add spielbot https://github.com/imoDDomi/CS50_Final_Project_Discord_Bot main
 [p]cog install spielbot expenses
 [p]load expenses
-[p]expensechannel #spielausgaben
 ```
 
 ## Projekt

@@ -50,7 +50,7 @@ async def test_register_and_unload_without_network(monkeypatch):
     monkeypatch.setattr(memes, "_reddit_client", lambda: None)
     async with commands.Bot(command_prefix="!", intents=discord.Intents.none()) as bot:
         await package.setup(bot)
-        assert all(bot.get_command(name) for name in ("post", "delete", "memechannel"))
+        assert all(bot.get_command(name) for name in ("post", "memedelete", "memechannel"))
         await bot.remove_cog("Memes")
         assert bot.get_command("post") is None
 
@@ -158,13 +158,13 @@ async def test_daily_skips_disabled_and_continues_after_failure(cog, monkeypatch
 
 
 async def test_delete_is_moderated_and_only_removes_own_meme_links(cog, ctx):
-    assert cog.delete.requires.user_perms.manage_messages
+    assert cog.memedelete.requires.user_perms.manage_messages
     ctx.me.id = 42
     own = Mock(author=ctx.me, content=LINK, delete=AsyncMock())
     other_user = Mock(author=Mock(id=5), content=LINK, delete=AsyncMock())
     other_cog = Mock(author=ctx.me, content="https://example.org", delete=AsyncMock())
     ctx.channel.history.return_value = items(own, other_user, other_cog)
-    await cog.delete.callback(cog, ctx)
+    await cog.memedelete.callback(cog, ctx)
     own.delete.assert_awaited_once()
     other_user.delete.assert_not_awaited()
     other_cog.delete.assert_not_awaited()

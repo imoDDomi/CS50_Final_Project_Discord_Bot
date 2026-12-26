@@ -53,7 +53,7 @@ async def history(*messages):
 async def test_setup_and_unload(cog):
     async with commands.Bot(command_prefix="!", intents=discord.Intents.all()) as bot:
         await expenses.setup(bot)
-        assert all(bot.get_command(n) for n in ("expensechannel", "gamealias", "compare", "broke"))
+        assert all(bot.get_command(n) for n in ("gamealias", "compare", "broke"))
         await bot.remove_cog("Expenses")
         assert bot.get_command("compare") is None
     with pytest.raises(errors.CogLoadError):
@@ -78,20 +78,9 @@ async def test_collect_uses_full_range_member_and_local_time(context):
     )
 
 
-async def test_only_one_designated_channel_per_server_and_history_required(cog, context):
-    settings = cog.config.guild(context.guild)
-    assert await settings.channel_id() is None
-    await cog.show(context, None, "alltime")
-    await cog.expensechannel.callback(cog, context, context.channel)
-    assert await settings.channel_id() == 44
-    assert await cog.config.guild_from_id(context.guild.id + 1).channel_id() is None
-    context.channel.id = 45
-    await cog.show(context, 1, "alltime")
-    context.channel.id = 44
+async def test_uses_invoked_channel_and_requires_history_permissions(cog, context):
     context.channel.permissions_for.return_value.read_message_history = False
     await cog.show(context, None, "alltime")
-    await cog.expensechannel.callback(cog, context, "off")
-    assert await settings.channel_id() is None
     context.channel.history.assert_not_called()
     assert all("file" not in call.kwargs for call in context.send.call_args_list)
 
@@ -104,8 +93,6 @@ async def test_explicit_alias_persists_and_can_be_removed(cog, context):
 
 
 async def test_compare_updates_one_message_only_for_invoker(cog, context):
-    settings = cog.config.guild(context.guild)
-    await settings.channel_id.set(44)
     context.channel.history.return_value = history(
         message(2, "10€ Fortnite"), message(1, "4,20€ FORT NITE")
     )
@@ -131,13 +118,12 @@ async def test_compare_updates_one_message_only_for_invoker(cog, context):
     interaction.edit_original_response.assert_awaited_once()
     matrix = interaction.edit_original_response.call_args.kwargs["attachments"][0]
     assert "Fortnite · 10 € / 4,20 €" in matrix.description
-    await settings.channel_id.clear()
+    interaction.channel_id = 45
     assert not await view.interaction_check(interaction)
     assert not cog.active
 
 
 async def test_single_member_and_no_manage_messages(cog, context):
-    await cog.config.guild(context.guild).channel_id.set(44)
     context.channel.permissions_for.return_value.manage_messages = False
     context.channel.history.return_value = history(
         message(2, "10€ Fortnite"), message(1, "4,20€ Rocket League")
@@ -148,22 +134,7 @@ async def test_single_member_and_no_manage_messages(cog, context):
     context.message.delete.assert_not_awaited()
 
 
-async def test_reconfiguration_during_scan_cancels_publication(cog, context):
-    settings = cog.config.guild(context.guild)
-    await settings.channel_id.set(44)
-
-    async def switched(**kwargs):
-        yield message(1, "1€ Fortnite")
-        await settings.channel_id.set(45)
-
-    context.channel.history.side_effect = switched
-    await cog.show(context, None, "alltime")
-    context.send.assert_not_awaited()
-    assert not cog.active
-
-
 async def test_no_history_for_invalid_input_and_partial_results_never_sent(cog, context):
-    await cog.config.guild(context.guild).channel_id.set(44)
     await cog.show(context, None, "-1")
     context.channel.history.assert_not_called()
 

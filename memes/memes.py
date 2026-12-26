@@ -179,7 +179,7 @@ class Memes(commands.Cog):
     @commands.guild_only()
     @commands.has_permissions(manage_messages=True)
     @commands.bot_has_permissions(read_message_history=True)
-    async def delete(self, ctx):
+    async def memedelete(self, ctx):
         """Entfernt heutige Meme-Links dieses Bots im aktuellen Kanal (Berliner Zeit)."""
         today = datetime.now(BERLIN).replace(hour=0, minute=0, second=0, microsecond=0)
         count = 0

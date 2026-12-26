@@ -2,7 +2,6 @@
 import asyncio
 from contextlib import suppress
 from datetime import datetime
-from typing import Literal
 
 import discord
 from redbot.core import Config, commands
@@ -43,12 +42,11 @@ async def collect(channel, period: Period, member_id: int | None):
 class ReportView(discord.ui.View):
     """Update a single, temporary channel message. Never redirect a report."""
 
-    def __init__(self, report, owner_id, channel_id, settings):
+    def __init__(self, report, owner_id, channel_id):
         super().__init__(timeout=LIFETIME)
         self.report = report
         self.owner_id = owner_id
         self.channel_id = channel_id
-        self.settings = settings
         self.lock = asyncio.Lock()
         self.mode = "overview"
         self.page = 0
@@ -79,7 +77,6 @@ class ReportView(discord.ui.View):
         return (
             interaction.channel_id == self.channel_id
             and interaction.permissions.read_message_history
-            and await self.settings.channel_id() == self.channel_id
         )
 
     async def change(self, interaction, mode, delta=0):
@@ -91,9 +88,8 @@ class ReportView(discord.ui.View):
             self.mode, self.page = mode, page
             self.update_buttons()
             attachment = await asyncio.to_thread(self.attachment)
-            if await self.settings.channel_id() == self.channel_id:
-                with suppress(discord.NotFound):
-                    await interaction.edit_original_response(attachments=[attachment], view=self)
+            with suppress(discord.NotFound):
+                await interaction.edit_original_response(attachments=[attachment], view=self)
 
     @discord.ui.button(label="Übersicht", custom_id="overview")
     async def overview(self, interaction, button):
@@ -117,12 +113,12 @@ class ReportView(discord.ui.View):
 
 
 class Expenses(commands.Cog):
-    """Wertet Spielausgaben nur im freigegebenen Textkanal aus."""
+    """Wertet Spielausgaben im jeweils aufgerufenen Textkanal aus."""
 
     def __init__(self, bot):
         self.bot = bot
         self.config = Config.get_conf(self, identifier=680207336251, force_registration=True)
-        self.config.register_guild(channel_id=None, aliases={})
+        self.config.register_guild(aliases={})
         self.active = set()
 
     async def red_get_data_for_user(self, *, user_id: int):
@@ -130,35 +126,6 @@ class Expenses(commands.Cog):
 
     async def red_delete_data_for_user(self, **kwargs):
         """No user-specific data is persisted."""
-
-    @commands.command()
-    @commands.guild_only()
-    @commands.guildowner_or_permissions(manage_guild=True)
-    async def expensechannel(self, ctx, channel: Literal["off"] | discord.TextChannel):
-        """Erlaubt genau einen Ausgabenkanal pro Server. Mit off deaktivieren."""
-        settings = self.config.guild(ctx.guild)
-        if channel == "off":
-            await settings.channel_id.clear()
-            await ctx.send("Spielausgaben sind auf diesem Server deaktiviert.")
-            return
-        if channel.guild.id != ctx.guild.id or not channel.permissions_for(ctx.author).view_channel:
-            await ctx.send("Wähle einen für dich sichtbaren Textkanal dieses Servers.")
-            return
-        permissions = channel.permissions_for(ctx.me)
-        if not (
-            permissions.view_channel
-            and permissions.read_message_history
-            and permissions.send_messages
-            and permissions.attach_files
-        ):
-            await ctx.send(
-                "Red muss dort lesen, den Verlauf sehen und Nachrichten mit Dateien senden dürfen."
-            )
-            return
-        await settings.channel_id.set(channel.id)
-        await ctx.send(
-            f"Auswertungen sind nur in {channel.mention} möglich.", allowed_mentions=NO_PINGS
-        )
 
     @commands.command()
     @commands.guild_only()
@@ -194,11 +161,6 @@ class Expenses(commands.Cog):
     async def show(self, ctx, member_id, time_range):
         settings = self.config.guild(ctx.guild)
         channel = ctx.channel
-        if channel.id != await settings.channel_id():
-            await ctx.send(
-                "Auswertungen sind nur im eingerichteten Ausgabenkanal möglich.", delete_after=15
-            )
-            return
         if not channel.permissions_for(ctx.author).read_message_history:
             await ctx.send("Du brauchst Zugriff auf den Nachrichtenverlauf.", delete_after=15)
             return
@@ -228,10 +190,8 @@ class Expenses(commands.Cog):
                 report = await asyncio.to_thread(
                     summarize, entries, period, await settings.aliases(), member_id is not None
                 )
-                view = ReportView(report, ctx.author.id, channel.id, settings)
+                view = ReportView(report, ctx.author.id, channel.id)
                 attachment = await asyncio.to_thread(view.attachment)
-                if channel.id != await settings.channel_id():
-                    return
                 await ctx.send(
                     file=attachment, view=view, delete_after=LIFETIME, allowed_mentions=NO_PINGS
                 )

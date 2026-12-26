@@ -8,9 +8,9 @@ verlinke sie in der Bot-Hilfe. Beachte die [Plattformregeln](THIRD_PARTY_NOTICES
 
 ## Expenses
 
-- **Kanal und Zugriff.** Die Serververwaltung legt einen Textkanal fest. Nur
-  dort können Mitglieder mit Zugriff auf den Nachrichtenverlauf eine Auswertung
-  starten. Jedes Mitglied mit Sicht auf neue Nachrichten sieht das Ergebnis.
+- **Kanal und Zugriff.** Auswertungen laufen immer im jeweils aufgerufenen
+  Server-Kanal, sofern das Mitglied Zugriff auf den Nachrichtenverlauf hat.
+  Jedes Mitglied mit Sicht auf neue Nachrichten sieht das Ergebnis.
   Prüfe die Kanalrechte auch für neue Mitglieder und kündige den Zweck des
   Kanals vorab an. Verwende keine Zahlungsdaten, Belege oder Klarnamen als Spieltitel.
 - **Verarbeitung.** Bei einer Anfrage liest Red den gewählten Zeitraum über
@@ -18,16 +18,16 @@ verlinke sie in der Bot-Hilfe. Beachte die [Plattformregeln](THIRD_PARTY_NOTICES
   und Anzeigenamen. Ausgewertet werden passende Zeilen. Der Cog sendet diese
   Daten an keinen externen Diagrammdienst. Berechnung, Rendering und
   Blättern erfolgen im Arbeitsspeicher der Bot-Instanz.
-- **Speicherung.** Red Config speichert pro Server die Kanal-ID und
-  eingegebene Spielaliase. Der Cog führt keine separate Datenbank über
-  Personen oder Käufe. Die Originalnachrichten und die Bot-Ausgabe samt PNG
-  liegen bei Discord. Der Bot versucht nach 120 Sekunden, die Auswertung zu
-  löschen. Ein Neustart oder API-Fehler kann die Löschung verhindern.
+- **Speicherung.** Red Config speichert pro Server nur eingegebene Spielaliase.
+  Der Cog führt keine separate Datenbank über Personen oder Käufe. Die
+  Originalnachrichten und die Bot-Ausgabe samt PNG liegen bei Discord. Der Bot
+  versucht nach 120 Sekunden, die Auswertung zu löschen. Ein Neustart oder
+  API-Fehler kann die Löschung verhindern.
 - **Korrektur und Löschung.** Bearbeite oder lösche deine Einträge in Discord.
   Bereits erstellte Berichte ändern sich dadurch bis zum Ablauf nicht. Bitte
   die Moderation, verbliebene Nachrichten bei Bedarf zu entfernen.
-  `[p]expensechannel off` löscht die Kanalbindung, `[p]gamealias Kürzel -`
-  die jeweilige Regel. Entferne alle Regeln vor der Außerbetriebnahme.
+  `[p]gamealias Kürzel -` entfernt die jeweilige Regel. Entferne alle Regeln
+  vor der Außerbetriebnahme.
 
 ## Memes
 
