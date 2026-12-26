@@ -18,9 +18,12 @@ jobs:
 
   deploy:
     needs: verify
+    environment: unraid
     if: >-
       github.ref == 'refs/heads/main' &&
+      github.repository == 'imoDDomi/CS50_Final_Project_Discord_Bot' &&
       github.event.repository.fork == false &&
+      github.triggering_actor == github.repository_owner &&
       vars.UNRAID_DEPLOY_ENABLED == 'true'
     runs-on: [self-hosted, linux, unraid-red]
     timeout-minutes: 5

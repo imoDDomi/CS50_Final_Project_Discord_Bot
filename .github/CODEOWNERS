@@ -1,0 +1,4 @@
+# Require repository owner review for all changes, especially workflows and deploy scripts.
+* @imoDDomi
+/.github/ @imoDDomi
+/scripts/ @imoDDomi
