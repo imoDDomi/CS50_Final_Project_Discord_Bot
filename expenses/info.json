@@ -1,0 +1,13 @@
+{
+    "author": ["Dominik Polo"],
+    "short": "Spielausgaben im vereinbarten Textkanal vergleichen.",
+    "description": "Zeitlich filterbare Grafiken pro Person und Spiel, ausschließlich im konfigurierten Kanal.",
+    "install_msg": "Vor der Nutzung Discord-Richtlinien prüfen. Mit [p]expensechannel #kanal genau einen Textkanal freigeben. Hilfe über [p]help Expenses.",
+    "min_bot_version": "3.5.20",
+    "min_python_version": [3, 11, 0],
+    "requirements": ["Pillow>=10.3,<14", "matplotlib>=3.8,<4", "RapidFuzz>=3,<4", "tzdata>=2024.1"],
+    "tags": ["games", "charts", "expenses"],
+    "type": "COG",
+    "required_privileged_intents": {"message_content": "Liest auf Anfrage die Einträge im festgelegten Ausgabenkanal."},
+    "end_user_data_statement": "Speichert je Server die Kanal-ID und manuelle Spielaliase. Der Cog verarbeitet Nachrichten, Autoren-IDs, Anzeigenamen, Zeitpunkte und Beträge für die aktuelle Auswertung im Arbeitsspeicher. Grafiken werden nur im selben Kanal geteilt. Die Originalnachrichten verbleiben bei Discord."
+}

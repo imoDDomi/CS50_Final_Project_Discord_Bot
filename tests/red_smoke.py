@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MIT
+"""Run in the temporary deployment directory, with no login and isolated module paths."""
+
+import asyncio
+from pathlib import Path
+
+import discord
+from redbot.core import _downloader, data_manager
+from redbot.core._cli import parse_cli_flags
+from redbot.core.bot import Red
+from redbot.core.core_commands import Core
+
+
+async def run():
+    data_manager.basic_config = dict(
+        data_manager.basic_config_default, DATA_PATH=str(Path.cwd()), STORAGE_TYPE="JSON"
+    )
+    flags = parse_cli_flags(["integration"])
+    async with Red(cli_flags=flags, intents=discord.Intents.all()) as bot:
+        await bot.rpc._pre_login()
+        await _downloader._init(bot)
+        await bot._cog_mgr.add_path(Path.cwd() / "live")
+        core = Core(bot)
+        packages = ["expenses", "memes"]
+        initial = await core._load(packages)
+        assert initial["loaded_packages"] == packages, initial
+        old = bot.get_cog("Expenses")
+        await old.config.guild_from_id(42).channel_id.set(777)
+        reload_result = await core._reload(packages)
+        assert reload_result["loaded_packages"] == packages, reload_result
+        assert bot.get_cog("Expenses") is not old
+        assert await bot.get_cog("Expenses").config.guild_from_id(42).channel_id() == 777
+        assert all(bot.get_command(name) for name in ("broke", "compare", "post", "memechannel"))
+        await core._unload(packages)
+        assert not bot.get_command("broke") and not bot.get_command("post")
+
+
+if __name__ == "__main__":
+    asyncio.run(run())

@@ -1,90 +1,182 @@
-# Final Project Discord Bot
+# Spielausgaben und Memes für Red-DiscordBot
 
-## CS50 informations
-- Video Demo: [here](https://youtu.be/JW6xTww-7J0)
+[![Tests und Deployment](https://github.com/imoDDomi/CS50_Final_Project_Discord_Bot/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/imoDDomi/CS50_Final_Project_Discord_Bot/actions/workflows/deploy.yml)
+[![MIT](https://img.shields.io/badge/Lizenz-MIT-36b69a)](LICENSE.MD)
 
-## Description
+**Expenses** vergleicht Spielausgaben aus einem festgelegten Discord-Textkanal.
+Ein Klick wechselt zwischen Übersicht, Spieltabelle und einzelnen Einträgen.
+**Memes** verlinkt auf Wunsch öffentliche Reddit-Beiträge. Beide Cogs lassen sich
+unabhängig voneinander laden.
 
-This Discord Bot contains 2 COGs
+[Unraid einrichten](docs/DEPLOYMENT.md) · [Auto-Reload](docs/AUTO_RELOAD.md) · [Memes](docs/MEMES.md) · [Datenschutz](PRIVACY.md) · [Änderungen](CHANGELOG.md)
 
-- Memes
-  - pulls images from Reddit, you can specify from which subreddit
-- Expenses
-  - collects data from a Discord channel where people put in their expenses in the format "10€ Fortnite" or "5€ clash of clans
+## Expenses in Discord
 
+| `!compare 7d` | `!broke @Mira 7d` |
+| --- | --- |
+| ![Vergleich mit gestapelten Balken nach Person und Verlauf pro Tag](docs/images/compare.png) | ![Miras Spiele nach Betrag und zeitlicher Verlauf](docs/images/broke.png) |
 
-## Getting Started
+Die Vorschauen verwenden [fiktive Beispieldaten](scripts/examples.py).
+Jede Farbe steht innerhalb der Grafik für ein Spiel. Die Länge der Balken
+zeigt den Gesamtbetrag, die farbigen Abschnitte zeigen die Anteile.
 
-### Dependencies
+**Vor dem Einsatz mit echten Käufen** kläre mit Discord, ob die Verarbeitung
+personenbezogener Ausgaben erlaubt ist. Die [Developer Policy, Punkte 15 und 16](https://support-dev.discord.com/hc/en-us/articles/8563934450327-Discord-Developer-Policy)
+schränkt die Nutzung von Finanzinformationen ein und untersagt Profilbildung.
+Verwende bis zur Klärung fiktive Werte. Lade keine Belege oder Zahlungsdaten hoch.
+Prüfe auch die [Betreiberhinweise](THIRD_PARTY_NOTICES.md).
 
-- You can either run your program locally on a computer or in a cloud
-- COGs are developed for the [Red-Discord Bot](https://github.com/Cog-Creators/Red-DiscordBot)
-- create Reddit account and add an App to get the ID and secret
+### Einträge schreiben
 
+Schreibe pro Zeile einen positiven Eurobetrag und einen Spielnamen direkt in
+den Ausgabenkanal. Ein Präfix ist für Einträge unnötig.
 
-### Installing
-
-Install Red-Discord Bot from https://docs.discord.red/en/stable/install_guides/index.html
-
-Download the COGs
-
-Run through the setup program:
-```
-redbot-setup
-```
-Create a .env file in the project folder
-add following lines
-
-```
-CLIENT_ID=<your_id>
-CLIENT_SECRET=<your_secret>
-USER_AGENT=<your_agent>
-```
-### Executing program
-
-run through the installation process of red discord bot <br>
-Set a specific prefix [p] that you later have to write before your commands, e.g. 
-```
-!post <subreddit>
-```
-https://docs.discord.red/en/stable/install_guides/windows.html#installing-red
-
-Command to run the bot in windows terminal:
-```
-redbot <name_of_your_bot>
+```text
+10€ Fortnite
+4,99 € Clash of Clans
+2.50€ RocketLeague
 ```
 
-## Commands
+Der Cog liest den Kanalverlauf erst bei einer Abfrage. Er überspringt Bots,
+Webhooks und ungültige Zeilen. Beträge haben höchstens sieben Vorkommastellen
+und zwei Nachkommastellen. Spiele dürfen bis zu 80 Zeichen lang sein.
+Verwende keine Tausendertrennzeichen. Bearbeite oder lösche eine Originalnachricht,
+um den nächsten Bericht zu korrigieren. Als Datum zählt der Zeitpunkt der Nachricht
+in **Europe/Berlin**.
 
-Commands available within the COGs
+### Auswertungen aufrufen
 
-*Memes*
+`[p]` steht für das eingestellte Red-Präfix, zum Beispiel `!`.
 
+| Befehl | Ergebnis |
+| --- | --- |
+| `[p]compare` | Alle Personen mit gültigen Einträgen im gesamten Kanalverlauf |
+| `[p]compare 30` oder `[p]compare 30d` | Letzte 30 Kalendertage einschließlich heute |
+| `[p]broke @Mira` | Alle Spiele einer Person, nach Betrag sortiert |
+| `[p]broke @Mira 2026-03` | März 2026 für Mira |
+| `[p]compare 2026` | Kalenderjahr 2026 bis höchstens heute |
+| `[p]compare 2026-03-01..2026-03-15` | Eigener Zeitraum einschließlich beider Tage |
+
+Beide Befehle akzeptieren dieselben Zeiträume. Ohne Angabe gilt `alltime`.
+Dabei zeigt die Grafik die Spanne vom ersten bis zum letzten passenden Eintrag.
+Schreibe bei vierstelligen Tageszahlen das `d` dazu. Bei langen Verläufen
+kann der Abruf etwas dauern. Pro Kanal läuft nur eine Abfrage gleichzeitig.
+
+<details>
+<summary>Was zeigen die Buttons unter der Grafik?</summary>
+
+- **Übersicht** zeigt sechs Personen bzw. Spiele pro Seite. Die Skala bleibt
+  beim Blättern gleich. Die fünf umsatzstärksten Spiele haben eigene Farben.
+  Weitere Spiele sind im Vergleich und Verlauf grau zusammengefasst.
+- **Spiele** zeigt im Vergleich die genauen Beträge je Person und Spiel.
+  Eine dunkle Zelle mit Strich bedeutet, dass es keinen Eintrag gab.
+  Die untere Zeile summiert alle Spiele, auch die auf anderen Seiten.
+- **Einträge** zeigt Datum, Spiel und Betrag, im Vergleich auch die Person.
+  Die neuesten Nachrichten stehen oben. Anzeigenamen können gekürzt sein.
+  Accounts mit identischen Namen werden anhand der Discord-ID getrennt.
+- **◀ und ▶** wechseln die Seite. Nur die Person, die den Bericht aufgerufen
+  hat, kann umblättern. Alle im Kanal sehen dieselbe Nachricht.
+- Im **Verlauf** steht unter jedem Balken der Beginn des jeweiligen
+  Zeitabschnitts. Bei längeren Zeiträumen fasst der Cog sieben Tage oder
+  mehrere Kalendermonate zusammen. Randabschnitte können kürzer ausfallen.
+
+<img src="docs/images/games.png" width="510" alt="Spiele als Zeilen und Personen als Spalten mit den jeweiligen Eurobeträgen">
+
+</details>
+
+### Schreibweisen zusammenführen
+
+`Clash of Clans`, `clashofclans` und `Clash-of-Clans` haben denselben
+Suchschlüssel. Großschreibung, Leerzeichen, Akzente und Satzzeichen spielen
+keine Rolle. Der Cog erkennt auch Buchstabendreher wie `Fortntie`.
+Er nutzt eine kleine [Liste bekannter Namen](expenses/data.py) und die
+Schreibweisen im gewählten Bericht. Ab fünf Zeichen berücksichtigt er einen
+Tippfehler, ab zwölf bis zu zwei. Bei Gleichstand bleibt der Titel separat.
+Unterschiedliche Ziffernfolgen bleiben bei der automatischen Zuordnung getrennt.
+
+Die Erkennung kann sich bei anderen Zeiträumen oder Personen ändern.
+Wer **Server verwalten** darf, kann Zuordnungen für den ganzen Server festlegen.
+Das funktioniert auch für historische Einträge.
+
+| Befehl | Wirkung |
+| --- | --- |
+| `[p]gamealias CoC Clash of Clans` | Legt ein Kürzel fest |
+| `[p]gamealias "Rocket L" Rocket League` | Legt einen mehrteiligen Alias fest |
+| `[p]gamealias Fortnit Fortnit` | Hält einen eigenständigen Titel von der Tippfehlerkorrektur ausgenommen |
+| `[p]gamealias CoC -` | Entfernt die manuelle Regel |
+
+## Einmalige Einrichtung
+
+Für eine bestehende [Red-Instanz](https://docs.discord.red/en/stable/install_guides/index.html)
+mit Python 3.11 und Red 3.5.20 oder neuer aus der 3.5-Reihe. Getestet mit Red 3.5.26.
+Aktiviere für Expenses den **Message Content Intent** im Discord Developer Portal
+und in Red. Erlaube im Ausgabenkanal **Kanal ansehen**, **Nachrichtenverlauf lesen**,
+**Nachrichten senden** und **Dateien anhängen**. Gib nur dem vorgesehenen Personenkreis
+Zugriff auf diesen Kanal.
+
+### Unraid und GitHub Actions
+
+1. Folge der [Anleitung für den Runner](docs/DEPLOYMENT.md). Das öffentliche
+   Repository erfordert besondere Vorsicht. Beschränke den Runner auf vertrauenswürdige
+   Workflows, bevor du den Appdata-Ordner einbindest. Ein Push auf `main`
+   startet die Tests. Die Kopie nach `/red-cogs/live` setzt einen erfolgreichen
+   Test und die Repository-Variable `UNRAID_DEPLOY_ENABLED=true` voraus.
+2. **Umstieg von v0.2** – Entlade die alten Einzeldateien unter ihrem bisherigen
+   Namen, zum Beispiel mit `[p]unload Expenses Memes`. Sichere sie außerhalb von
+   Reds Suchpfaden. Die Nachrichten bleiben im Discord-Kanal. Ein Datenimport entfällt.
+   Wenn Memes lief, **erneuere das Reddit-Secret**, da es in alten Logs stehen kann.
+3. Installiere als Bot-Owner nach dem ersten Deployment die zusätzlichen Pakete
+   über [Downloader](https://docs.discord.red/en/stable/cog_guides/downloader.html#pipinstall).
+   RapidFuzz und tzdata gehören in der getesteten Version bereits zu Red.
+
+```text
+[p]load downloader
+[p]pipinstall Pillow>=10.3,<14 matplotlib>=3.8,<4
+[p]addpath /red-cogs/live
+[p]load expenses
 ```
-[p]post <subreddit> pulls a random picture from the subreddit
-[p]delete deletes all messages the bot send in this channel
 
-Set a channel ID in order to run the automatic post every 24h
+4. Wähle mit **Server verwalten** genau einen Kanal pro Server.
+
+```text
+[p]expensechannel #spielausgaben
 ```
 
-*Expenses*
+Eine neue Auswahl ersetzt die alte. `[p]expensechannel off` deaktiviert die
+Auswertung. Außerhalb des ausgewählten Kanals, auch in Threads und DMs, gibt es
+keine Diagramme. Der Bot versucht, den Bericht nach zwei Minuten zu löschen.
+Mit **Nachrichten verwalten** entfernt er auch den erfolgreichen Befehlsaufruf.
 
+Nach weiteren Deployments genügt **`[p]reload expenses`**. Für beide Cogs
+lautet der Befehl `[p]reload expenses memes`. Optional übernimmt das ein
+[lokales Unraid-Skript](docs/AUTO_RELOAD.md).
+
+### Memes ergänzen
+
+Kläre vorab die [Reddit-Freigabe](https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy)
+und richte die [OAuth-Zugangsdaten](docs/MEMES.md) im Bot-Container ein.
+Für den Unraid-Pfad installierst du zusätzlich
+`[p]pipinstall asyncpraw>=8,<9 python-dotenv>=1,<2` und lädst `[p]load memes`.
+`[p]post memes` sendet einen Link mit Quellenangabe. Tagesposts sind anfangs aus.
+
+### Ohne eigenen Runner installieren
+
+Reds Downloader kann die Cogs alternativ direkt aus GitHub beziehen. Verwende
+für jeden Cog nur einen Installationsweg, damit Red die gewünschte Kopie lädt.
+
+```text
+[p]load downloader
+[p]repo add spielbot https://github.com/imoDDomi/CS50_Final_Project_Discord_Bot main
+[p]cog install spielbot expenses
+[p]load expenses
+[p]expensechannel #spielausgaben
 ```
-[p]broke <username> generates an overview with all expenses described in this channel in format xxx€ <game>
-[p]compare compares all user inputs from this channel for a summary
-```
 
-## Authors
+## Projekt
 
-Contributors names and contact info
+Dominik Polo · [Ursprüngliche CS50-Videodemo](https://youtu.be/JW6xTww-7J0) ·
+[Entwickeln und testen](CONTRIBUTING.md) · [Sicherheit melden](SECURITY.md)
 
-Dominik Polo
-
-## Version History
-
-* v0.1 Initial Release
-* v0.2 fixed some bugs
-
-## License
-
-This project is licensed under the MIT License - see the LICENSE.md file for details
+Für den eigenen Code gilt die [MIT-Lizenz](LICENSE.MD). Die Lizenzen der
+Abhängigkeiten, Plattformregeln und Hinweise zur Weitergabe stehen in den
+[Lizenzhinweisen](THIRD_PARTY_NOTICES.md).

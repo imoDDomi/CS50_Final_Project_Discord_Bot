@@ -1,0 +1,34 @@
+# Änderungen
+
+## Noch nicht veröffentlicht
+
+### Umstieg von v0.2
+
+- Red lädt jetzt die Pakete `expenses` und `memes`. Alte Einzeldateien entladen
+  und aus dem Suchpfad nehmen. Die [README](README.MD) beschreibt die Einrichtung.
+- Expenses benötigt eine explizite Kanalbindung pro Server. Tagesposts von
+  Memes sind zunächst deaktiviert. Wechsle früher verwendete Reddit-Secrets,
+  da der alte Cog sie in der Konsole ausgab.
+
+### Expenses
+
+- Vergleich, Spieltabelle, Zeitverlauf und Einzelansicht in einer wechselbaren
+  Discord-Nachricht.
+- Exakte Cent-Beträge, mehrere Einträge pro Nachricht, vollständiger Zeitraum
+  und nach Discord-ID getrennte Personen. Kalendertage richten sich nach Berlin.
+- Vereinheitlichte Schreibweisen, Tippfehlererkennung und manuelle Spielaliase.
+
+### Memes und Betrieb
+
+- Verweise auf Reddit-Originale mit Urheberangabe, optionaler Tagespost um
+  21 Uhr Berliner Zeit und auf eigene Meme-Links beschränkte Moderation.
+- GitHub Actions mit Tests vor der Veröffentlichung, Wiederherstellung der
+  vorherigen Version und optionalem lokalem Reload auf Unraid.
+
+## v0.2
+
+Fehlerkorrekturen am ursprünglichen CS50-Projekt.
+
+## v0.1
+
+Erste Version mit Expenses und Memes.

@@ -1,5 +1,7 @@
-matplotlib
-asyncpraw
-discord
-redbot
-python-dotenv
+Red-DiscordBot>=3.5.20,<3.6
+Pillow>=10.3,<14
+matplotlib>=3.8,<4
+RapidFuzz>=3,<4
+asyncpraw>=8,<9
+python-dotenv>=1,<2
+tzdata>=2024.1

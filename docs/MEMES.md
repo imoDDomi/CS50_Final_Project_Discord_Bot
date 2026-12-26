@@ -1,0 +1,45 @@
+# Memes
+
+Memes teilt einen Link zum Originalbeitrag mit Reddit-Nutzernamen und unterdrückt die Discord-Vorschau. Bilder, Videos und Beitragstexte werden auf dem Server nicht erneut veröffentlicht. Expenses funktioniert unabhängig von Memes.
+
+## Vor der Aktivierung
+
+Für einen externen Discord-Bot verlangt Reddit eine **ausdrückliche Freigabe für diesen Anwendungsfall**. Beschreibe dabei auch die Ausgabe in Discord und die optionalen Tagesposts. Ein vorhandener API-Schlüssel allein belegt diese Freigabe nicht. Beachte die [Responsible Builder Policy](https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy) und die [Hinweise zu Zugang, OAuth und Limits](https://support.reddithelp.com/hc/en-us/articles/16160319875092-Reddit-Data-API-Wiki). Lass Memes ohne Freigabe entladen.
+
+Prüfe vor dem Betrieb die [Developer Terms](https://redditinc.com/policies/developer-terms) (§§ 5.2 und 7), die [Data API Terms](https://redditinc.com/policies/data-api-terms) (§§ 2–4) sowie die Auflagen der jeweiligen Rechteinhaber. Reddit-Beiträge und Marken sind von der MIT-Lizenz dieses Projekts ausgenommen. Veröffentliche vorab eine für deine Instanz passende Datenschutzerklärung mit Kontakt und Löschweg. Ergänze dazu die Angaben unten um die tatsächlichen Betreiber-, Hosting-, Protokoll- und Aufbewahrungsdaten.
+
+## Einrichtung auf Unraid
+
+1. Installiere die in [info.json](../memes/info.json) aufgeführten Pakete in Reds Python-Umgebung. Bei einer Installation über Reds Downloader übernimmt dieser die Cog-Abhängigkeiten.
+2. Setze die folgenden Variablen **im Red-Container**. Ersetze die Platzhalter und gib im User-Agent eine eindeutige App-Kennung, Version und den erreichbaren Reddit-Account an.
+
+   ```dotenv
+   CLIENT_ID=<OAuth-Client-ID>
+   CLIENT_SECRET=<OAuth-Client-Secret>
+   USER_AGENT="linux:<App-Kennung>:v1.0 (by /u/<Reddit-Name>)"
+   ```
+
+3. Alternativ kannst du eine private `.env` im Arbeitsverzeichnis des Bot-Prozesses schreibgeschützt einbinden. Direkt gesetzte Umgebungsvariablen haben Vorrang. Halte die Datei außerhalb des Cog-Verzeichnisses, des Git-Checkouts und der Runner-Freigabe. Frühere Versionen gaben das Client-Secret auf der Konsole aus. Ersetze verwendete alte Zugangsdaten und überprüfe die Aufbewahrung alter Logs.
+4. Übernimm Container-Änderungen und lade den Cog mit `[p]load memes`. Änderungen an der eingebundenen Datei liest `[p]reload memes` ein. Fehlt eine Variable, bleibt der Versand aus. Aktiviere für gängige Textpräfixe wie `!` den Message Content Intent. Im Zielkanal braucht der Bot die Rechte zum Anzeigen und Schreiben. Zum Aufräumen braucht er zusätzlich Zugriff auf den Nachrichtenverlauf.
+
+## Bedienung
+
+Ersetze `[p]` durch Reds Präfix. Alle Befehle gelten auf Discord-Servern.
+
+| Befehl | Wirkung | Standardberechtigung |
+| --- | --- | --- |
+| `[p]post memes` | Sendet einen zufälligen Link aus r/memes in den aktuellen Kanal. Andere öffentliche Subreddits können mit ihrem Namen ohne `r/` angegeben werden. | Kanalzugriff |
+| `[p]memechannel #memes` | Aktiviert den täglichen Link aus r/memes für einen Textkanal dieses Servers. Erneutes Setzen ersetzt das Ziel. | Server verwalten |
+| `[p]memechannel off` | Schaltet Tagesposts ab und entfernt die gespeicherte Zuordnung. | Server verwalten |
+| `[p]delete` | Entfernt die heutigen, von dieser Cog-Version erzeugten Meme-Links des Bots im aktuellen Kanal. Andere Links und Nachrichten bleiben erhalten. | Nachrichten verwalten |
+
+Die Automatik ist anfangs ausgeschaltet. Sie läuft um **21 Uhr nach Berliner Zeit**, auch nach der Zeitumstellung. Ein alter fest codierter Kanal wird nicht übernommen. Wenn Red zu diesem Zeitpunkt offline ist, entfällt der Beitrag. Der Tageswechsel für `[p]delete` richtet sich ebenfalls nach Berlin.
+
+Der Cog prüft bis zu 50 aktuelle Beiträge aus der Rubrik „Hot“. Er berücksichtigt Bilder und Videos und überspringt als NSFW markierte Communitys und Posts, Spoiler, angeheftete oder als entfernt markierte Beiträge sowie fehlende Autorenangaben. Diese Kennzeichnungen garantieren keine inhaltliche Eignung. Begrenze die Befehlsrechte in Red passend zu deinem Server.
+
+## Datenschutz und Löschung
+
+- **Discord** verarbeitet die Befehlsnachricht und zeigt die Antwort im jeweiligen Kanal an. Der Bot prüft für `[p]delete` den heutigen Kanalverlauf. Er legt keine eigene Kopie des Verlaufs an. Die optionale Zuordnung von Server-ID und Kanal-ID bleibt in Red gespeichert, bis sie mit `[p]memechannel off` entfernt wird.
+- **Reddit** erhält den angefragten Subreddit-Namen, die technischen Verbindungsdaten des Bots und die App-Authentifizierung. Der Cog sendet keine Discord-Nutzerkennungen an Reddit. Der Bot verarbeitet die Treffer vorübergehend im Arbeitsspeicher. Wer einen Link öffnet, verbindet sich direkt mit Reddit. Dazu gelten die [Datenschutzhinweise von Reddit](https://www.reddit.com/policies/privacy-policy).
+- **Löschanfragen** richtest du mit dem Link zur Discord-Nachricht an die Servermoderation oder den Bot-Betreiber. Eigene Befehlsnachrichten kannst du in Discord selbst löschen. Eine Bot-Antwort enthält den Reddit-Nutzernamen und einen Link ohne Beitragstitel. Discord.py versucht, sie nach 24 Stunden zu löschen. Ein Neustart oder fehlende Rechte können das verhindern.
+- **Betreiber** müssen verbliebene Nachrichten überprüfen und bei Löschungen auf Reddit, berechtigten Anfragen oder Einstellung des Betriebs die betreffenden Links und Namensangaben umgehend entfernen. Der Cog synchronisiert Löschungen auf Reddit nicht automatisch. Für einzelne oder ältere Beiträge nutze die Discord-Moderation.

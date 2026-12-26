@@ -1,0 +1,6 @@
+{
+    "author": ["Dominik Polo"],
+    "short": "Spielausgaben und Reddit-Links für Red.",
+    "description": "Zwei unabhängig ladbare Cogs für Red-DiscordBot. Beide benötigen eine einmalige Einrichtung.",
+    "install_msg": "Siehe README für Kanalbindung, Berechtigungen und die Bedingungen von Discord und Reddit."
+}

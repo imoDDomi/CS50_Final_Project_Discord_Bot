@@ -1,0 +1,46 @@
+name: Deploy to Unraid
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unraid-red-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: verify
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event.repository.fork == false &&
+      vars.UNRAID_DEPLOY_ENABLED == 'true'
+    runs-on: [self-hosted, linux, unraid-red]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+
+      - name: Publish the tested commit to the Red bind mount
+        shell: bash
+        run: |
+          set -eu
+          head=$(git rev-parse HEAD)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "::notice::main has changed. Skipping this outdated run."
+            exit 0
+          fi
+          if ! mountpoint -q /red-cogs; then
+            echo "::error::Bind the dedicated Unraid cog directory to /red-cogs in the runner."
+            exit 1
+          fi
+          python3 -I scripts/deploy.py /red-cogs "$GITHUB_SHA"

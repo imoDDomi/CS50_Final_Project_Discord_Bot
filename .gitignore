@@ -1,2 +1,12 @@
-/__pycache__
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 *.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
