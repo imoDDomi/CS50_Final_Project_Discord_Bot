@@ -62,6 +62,12 @@ Dabei zeigt die Grafik die Spanne vom ersten bis zum letzten passenden Eintrag.
 Schreibe bei vierstelligen Tageszahlen das `d` dazu. Bei langen Verläufen
 kann der Abruf etwas dauern. Pro Kanal läuft nur eine Abfrage gleichzeitig.
 
+Der Bericht bleibt **30 Minuten ab Versand** im Aufrufkanal. Alle mit Zugriff
+auf den Nachrichtenverlauf können die Ansicht wechseln und blättern. Dabei
+sehen alle dieselbe Seite. Klicks verlängern die Zeit nicht. Der Bot verwendet
+die Daten vom Zeitpunkt der Abfrage und liest den Verlauf beim Blättern kein
+zweites Mal.
+
 <details>
 <summary>Was zeigen die Buttons unter der Grafik?</summary>
 
@@ -74,8 +80,8 @@ kann der Abruf etwas dauern. Pro Kanal läuft nur eine Abfrage gleichzeitig.
 - **Einträge** zeigt Datum, Spiel und Betrag, im Vergleich auch die Person.
   Die neuesten Nachrichten stehen oben. Anzeigenamen können gekürzt sein.
   Accounts mit identischen Namen werden anhand der Discord-ID getrennt.
-- **◀ und ▶** wechseln die Seite. Nur die Person, die den Bericht aufgerufen
-  hat, kann umblättern. Alle im Kanal sehen dieselbe Nachricht.
+- **◀ und ▶** wechseln die Seite. Bei schnellen Klicks kann der Bot
+  Zwischenseiten beim Anzeigen überspringen.
 - Im **Verlauf** steht unter jedem Balken der Beginn des jeweiligen
   Zeitabschnitts. Bei längeren Zeiträumen fasst der Cog sieben Tage oder
   mehrere Kalendermonate zusammen. Randabschnitte können kürzer ausfallen.
@@ -139,8 +145,9 @@ Zugriff auf diesen Kanal.
 4. Starte die Auswertung direkt im gewünschten Server-Kanal (z. B. `[p]compare` oder `[p]broke @Mira`).
 
 Die Auswertung liest und postet immer nur in dem Kanal, in dem der Befehl
-aufgerufen wurde (nicht in DMs). Der Bot versucht, den Bericht nach zwei Minuten
-zu löschen. Mit **Nachrichten verwalten** entfernt er auch den erfolgreichen Befehlsaufruf.
+aufgerufen wurde. Nach 30 Minuten versucht der Bot, die Nachricht zu löschen.
+Ein Neustart oder Discord-Fehler kann die Löschung verhindern. Mit
+**Nachrichten verwalten** entfernt er auch den erfolgreichen Befehlsaufruf.
 
 Nach weiteren Deployments genügt **`[p]reload expenses`**. Für beide Cogs
 lautet der Befehl `[p]reload expenses memes`. Optional übernimmt das ein

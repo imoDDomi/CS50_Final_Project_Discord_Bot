@@ -9,5 +9,5 @@
     "tags": ["games", "charts", "expenses"],
     "type": "COG",
     "required_privileged_intents": {"message_content": "Liest auf Anfrage die Einträge im aufgerufenen Textkanal."},
-    "end_user_data_statement": "Speichert je Server nur manuelle Spielaliase. Der Cog verarbeitet Nachrichten, Autoren-IDs, Anzeigenamen, Zeitpunkte und Beträge für die aktuelle Auswertung im Arbeitsspeicher. Grafiken werden nur im selben Kanal geteilt. Die Originalnachrichten verbleiben bei Discord."
+    "end_user_data_statement": "Speichert je Server nur manuelle Spielaliase dauerhaft. Der Cog verarbeitet Nachrichten, Autoren-IDs, Anzeigenamen, Zeitpunkte und Beträge im Arbeitsspeicher. Bericht und Zwischenspeicher für Grafiken werden 30 Minuten ab Versand für gemeinsames Blättern im Aufrufkanal vorgehalten. Danach versucht der Bot, die Ausgabe zu löschen. Die Originalnachrichten verbleiben bei Discord."
 }

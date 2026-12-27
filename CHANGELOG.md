@@ -6,7 +6,7 @@
 
 - Red lädt jetzt die Pakete `expenses` und `memes`. Alte Einzeldateien entladen
   und aus dem Suchpfad nehmen. Die [README](README.MD) beschreibt die Einrichtung.
-- Expenses benötigt eine explizite Kanalbindung pro Server. Tagesposts von
+- Expenses verwendet den Kanal des Befehlsaufrufs. Tagesposts von
   Memes sind zunächst deaktiviert. Wechsle früher verwendete Reddit-Secrets,
   da der alte Cog sie in der Konsole ausgab.
 
@@ -14,6 +14,9 @@
 
 - Vergleich, Spieltabelle, Zeitverlauf und Einzelansicht in einer wechselbaren
   Discord-Nachricht.
+- Alle mit Zugriff auf den Kanalverlauf können den Bericht 30 Minuten ab
+  Versand gemeinsam durchblättern. Der Bot verwendet kürzlich gezeigte
+  Seiten erneut und fasst schnelle Seitenwechsel zusammen.
 - Exakte Cent-Beträge, mehrere Einträge pro Nachricht, vollständiger Zeitraum
   und nach Discord-ID getrennte Personen. Kalendertage richten sich nach Berlin.
 - Vereinheitlichte Schreibweisen, Tippfehlererkennung und manuelle Spielaliase.

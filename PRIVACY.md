@@ -10,18 +10,23 @@ verlinke sie in der Bot-Hilfe. Beachte die [Plattformregeln](THIRD_PARTY_NOTICES
 
 - **Kanal und Zugriff.** Auswertungen laufen immer im jeweils aufgerufenen
   Server-Kanal, sofern das Mitglied Zugriff auf den Nachrichtenverlauf hat.
-  Jedes Mitglied mit Sicht auf neue Nachrichten sieht das Ergebnis.
+  Jedes Mitglied mit Sicht auf neue Nachrichten sieht die aktuelle Seite.
+  Zum Blättern prüft der Bot bei jedem Klick den Zugriff auf Kanal und Verlauf.
+  Ein Seitenwechsel gilt für alle im Kanal.
   Prüfe die Kanalrechte auch für neue Mitglieder und kündige den Zweck des
   Kanals vorab an. Verwende keine Zahlungsdaten, Belege oder Klarnamen als Spieltitel.
 - **Verarbeitung.** Bei einer Anfrage liest Red den gewählten Zeitraum über
   die Discord-API. Die Auswertung nutzt Nachrichteninhalt, Zeitpunkt, Discord-ID
   und Anzeigenamen. Ausgewertet werden passende Zeilen. Der Cog sendet diese
   Daten an keinen externen Diagrammdienst. Berechnung, Rendering und
-  Blättern erfolgen im Arbeitsspeicher der Bot-Instanz.
+  Blättern erfolgen im Arbeitsspeicher der Bot-Instanz. Dort hält der Cog
+  die Auswertung und bis zu sechs gerenderte Seiten mit Alternativtext pro
+  Bericht vor. Nach 30 Minuten ab Versand endet die Bedienung und der Cog
+  gibt den Zwischenspeicher frei. Klicks verlängern diese Frist nicht.
 - **Speicherung.** Red Config speichert pro Server nur eingegebene Spielaliase.
   Der Cog führt keine separate Datenbank über Personen oder Käufe. Die
   Originalnachrichten und die Bot-Ausgabe samt PNG liegen bei Discord. Der Bot
-  versucht nach 120 Sekunden, die Auswertung zu löschen. Ein Neustart oder
+  versucht nach 30 Minuten, die Auswertung zu löschen. Ein Neustart oder
   API-Fehler kann die Löschung verhindern.
 - **Korrektur und Löschung.** Bearbeite oder lösche deine Einträge in Discord.
   Bereits erstellte Berichte ändern sich dadurch bis zum Ablauf nicht. Bitte

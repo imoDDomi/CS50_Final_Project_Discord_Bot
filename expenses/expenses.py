@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
 import asyncio
+from collections import OrderedDict
 from contextlib import suppress
 from datetime import datetime
+from io import BytesIO
 
 import discord
 from redbot.core import Config, commands
@@ -9,7 +11,8 @@ from redbot.core import Config, commands
 from .charts import describe, pages, render
 from .data import BERLIN, Entry, Period, clean_label, key, parse_line, parse_period, summarize
 
-LIFETIME = 120
+LIFETIME = 30 * 60
+CACHED_PAGES = 6
 NO_PINGS = discord.AllowedMentions.none()
 
 
@@ -22,6 +25,7 @@ async def collect(channel, period: Period, member_id: int | None):
             msg.author.bot
             or msg.webhook_id
             or (member_id is not None and msg.author.id != member_id)
+            or "€" not in msg.content
         ):
             continue
         for line in msg.content.splitlines():
@@ -39,57 +43,115 @@ async def collect(channel, period: Period, member_id: int | None):
     return entries
 
 
+def _render_page(report, mode, page):
+    return render(report, mode, page).getvalue(), describe(report, mode, page)
+
+
 class ReportView(discord.ui.View):
     """Update a single, temporary channel message. Never redirect a report."""
 
-    def __init__(self, report, owner_id, channel_id):
-        super().__init__(timeout=LIFETIME)
+    def __init__(self, report, channel_id):
+        # A normal View timeout restarts on every interaction. Expire once after sending.
+        super().__init__(timeout=None)
         self.report = report
-        self.owner_id = owner_id
         self.channel_id = channel_id
-        self.lock = asyncio.Lock()
+        self._expiry = None
+        self._cache = OrderedDict()
+        self._updating = False
         self.mode = "overview"
         self.page = 0
+        self._target = (self.mode, self.page)
         if report.single:
             self.remove_item(self.matrix)
-        self.update_buttons()
+        self.update_buttons(self.mode, self.page)
 
-    def update_buttons(self):
+    def start_expiry(self):
+        self._expiry = asyncio.get_running_loop().call_later(LIFETIME, self.stop)
+
+    def stop(self):
+        super().stop()
+        if self._expiry:
+            self._expiry.cancel()
+        self._cache.clear()
+        self.report = None
+
+    def update_buttons(self, mode, page):
         for button in (self.overview, self.matrix, self.entries):
-            button.disabled = button.custom_id == self.mode
+            button.disabled = button.custom_id == mode
             button.style = (
                 discord.ButtonStyle.primary if button.disabled else discord.ButtonStyle.secondary
             )
-        self.back.disabled = self.page == 0
-        self.forward.disabled = self.page + 1 >= pages(self.report, self.mode)
+        self.back.disabled = page == 0
+        self.forward.disabled = page + 1 >= pages(self.report, mode)
 
-    def attachment(self):
-        data = render(self.report, self.mode, self.page)
-        alt = describe(self.report, self.mode, self.page)
-        return discord.File(data, filename="spielausgaben.png", description=alt)
+    async def attachment(self, mode, page):
+        key = (mode, page)
+        if key in self._cache:
+            self._cache.move_to_end(key)
+            data, alt = self._cache[key]
+        else:
+            data, alt = await asyncio.to_thread(_render_page, self.report, mode, page)
+            if not self.is_finished():
+                self._cache[key] = (data, alt)
+                if len(self._cache) > CACHED_PAGES:
+                    self._cache.popitem(last=False)
+        # discord.File is single-use, even when returning to the same page.
+        return discord.File(BytesIO(data), filename="spielausgaben.png", description=alt)
 
     async def interaction_check(self, interaction):
-        if interaction.user.id != self.owner_id:
+        if self.is_finished() or interaction.channel_id != self.channel_id:
+            return False
+        permissions = interaction.permissions
+        if not (permissions.view_channel and permissions.read_message_history):
             await interaction.response.send_message(
-                "Nur wer die Auswertung aufgerufen hat, kann umblättern.", ephemeral=True
+                "Zum Blättern brauchst du Zugriff auf den Nachrichtenverlauf.", ephemeral=True
             )
             return False
-        return (
-            interaction.channel_id == self.channel_id
-            and interaction.permissions.read_message_history
-        )
+        return True
 
-    async def change(self, interaction, mode, delta=0):
-        await interaction.response.defer()
-        async with self.lock:
-            page = self.page + delta if delta else 0
-            if not 0 <= page < pages(self.report, mode):
-                return
-            self.mode, self.page = mode, page
-            self.update_buttons()
-            attachment = await asyncio.to_thread(self.attachment)
-            with suppress(discord.NotFound):
-                await interaction.edit_original_response(attachments=[attachment], view=self)
+    async def change(self, interaction, mode=None, delta=0):
+        if self.is_finished():
+            return
+        # Apply clicks in arrival order, before any network wait. Only one callback
+        # renders and uploads, skipping intermediate pages during bursts of clicks.
+        if delta:
+            mode, page = self._target
+            page += delta
+        else:
+            page = 0
+        target = mode, page
+        if not 0 <= page < pages(self.report, mode) or target == self._target:
+            await interaction.response.defer()
+            return
+        self._target = target
+        if self._updating:
+            await interaction.response.defer()
+            return
+
+        self._updating = True
+        try:
+            if target in self._cache:
+                edit = interaction.response.edit_message
+            else:
+                await interaction.response.defer()
+                edit = interaction.edit_original_response
+            while not self.is_finished() and self._target != (self.mode, self.page):
+                target = self._target
+                attachment = await self.attachment(*target)
+                if self.is_finished() or target != self._target:
+                    continue
+                self.update_buttons(*target)
+                await edit(attachments=[attachment], view=self)
+                self.mode, self.page = target
+                edit = interaction.edit_original_response
+        except discord.NotFound as exc:
+            if exc.code == 10008:  # The report message was deleted.
+                self.stop()
+        finally:
+            self._updating = False
+            self._target = (self.mode, self.page)
+            if not self.is_finished():
+                self.update_buttons(self.mode, self.page)
 
     @discord.ui.button(label="Übersicht", custom_id="overview")
     async def overview(self, interaction, button):
@@ -105,11 +167,11 @@ class ReportView(discord.ui.View):
 
     @discord.ui.button(label="◀")
     async def back(self, interaction, button):
-        await self.change(interaction, self.mode, -1)
+        await self.change(interaction, delta=-1)
 
     @discord.ui.button(label="▶")
     async def forward(self, interaction, button):
-        await self.change(interaction, self.mode, 1)
+        await self.change(interaction, delta=1)
 
 
 class Expenses(commands.Cog):
@@ -190,11 +252,12 @@ class Expenses(commands.Cog):
                 report = await asyncio.to_thread(
                     summarize, entries, period, await settings.aliases(), member_id is not None
                 )
-                view = ReportView(report, ctx.author.id, channel.id)
-                attachment = await asyncio.to_thread(view.attachment)
+                view = ReportView(report, channel.id)
+                attachment = await view.attachment(view.mode, view.page)
                 await ctx.send(
                     file=attachment, view=view, delete_after=LIFETIME, allowed_mentions=NO_PINGS
                 )
+                view.start_expiry()
                 if perms.manage_messages:
                     with suppress(discord.HTTPException):
                         await ctx.message.delete()
