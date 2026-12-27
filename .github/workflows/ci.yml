@@ -1,27 +1,43 @@
 name: Test
 
 on:
-  pull_request:
   push:
     branches-ignore: [main]
   workflow_call:
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
-        with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: requirements*.txt
+      - name: Fetch the public commit without credentials
+        shell: bash
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          git init --quiet --template= .
+          git fetch --quiet --depth=1 --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --quiet --detach "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Use the runner's preinstalled Python 3.11
+        shell: bash
+        run: |
+          set -euo pipefail
+          versions=("$RUNNER_TOOL_CACHE"/Python/3.11.*/x64)
+          python_root="${versions[0]}"
+          if [[ ! -x "$python_root/bin/python3.11" ]]; then
+            echo "::error::Python 3.11 missing from the Ubuntu runner tool cache."
+            exit 1
+          fi
+          export LD_LIBRARY_PATH="$python_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          "$python_root/bin/python3.11" -m venv "$RUNNER_TEMP/red-ci"
+          echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/red-ci/bin" >> "$GITHUB_PATH"
+
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pip check
       - run: ruff check .

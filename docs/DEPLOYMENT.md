@@ -6,6 +6,13 @@ Pakete ins Appdata-Verzeichnis. Danach genügt in Discord `[p]reload expenses`.
 Wenn du beide Cogs nutzt, gib `[p]reload expenses memes` ein.
 `[p]` steht für dein Red-Präfix.
 
+Die Einstellung **Nur lokale Actions** kann aktiv bleiben. Beide Workflows
+nutzen Shell-Befehle und fordern mit `permissions: {}` keine Rechte für
+`GITHUB_TOKEN` an. Git lädt den öffentlichen Quellcode über HTTPS. Ein PAT zur
+Runner-Registrierung gehört weder in die Workflows noch in den Git-Abruf.
+Nur der GitHub-Runner installiert Python-Pakete für die Tests. Auf Unraid
+genügen die unten genannten lokalen Werkzeuge.
+
 ## 1. Zugriff auf den Runner begrenzen
 
 **Dieses Repository ist öffentlich.** Wer dem Runner Befehle geben kann,
@@ -14,16 +21,17 @@ für öffentliche Repositories](https://docs.github.com/en/actions/reference/sec
 Labels, die Variable weiter unten und ein `if` im Workflow schützen nicht vor
 anderen Workflows, die denselben Runner anfordern.
 
-- Am einfachsten lässt sich der Runner in einem privaten Repository mit
-  ausschließlich vertrauenswürdigen Beteiligten betreiben. Der Workflow
-  läuft dort beim Push auf dessen `main`.
+- Für eine stärkere Trennung kannst du den Runner einem separaten, privaten
+  Deployment-Repository zuordnen. Das erfordert einen eigenen, kontrollierten
+  Übergang der geprüften Version. Der mitgelieferte Workflow ist auf dieses
+  öffentliche Repository und den anonymen Git-Abruf zugeschnitten.
 - Für den öffentlichen Betrieb schränke den Runner **vor der Registrierung**
   ein. Falls verfügbar, erlaube der [Runner-Gruppe](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/manage-access)
   nur diesen Workflow auf dem geschützten Branch
   `imoDDomi/CS50_Final_Project_Discord_Bot/.github/workflows/deploy.yml@refs/heads/main`.
   Alternativ begrenze über aktive [Actions-Richtlinien](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution)
   **alle** Workflows auf vertrauenswürdige Personen und die Ereignisse
-  `push` und `workflow_dispatch`. Damit entfällt auch die automatische PR-CI.
+  `push` und `workflow_dispatch`. Die Workflows starten keine Tests für Pull Requests.
   Wenn keine zuverlässige Zugriffsbeschränkung möglich ist, nutze das private Setup.
 - Schütze `main` vor ungeprüften Änderungen und prüfe besonders Änderungen an
   Workflows, Abhängigkeiten und dem [Deployment-Skript](../scripts/deploy.py).
@@ -49,17 +57,21 @@ Workflow bei jedem Update das Unterverzeichnis `live` austauscht.
 
 ## 3. GitHub Actions einschalten
 
-1. Nutze einen aktuellen Linux-Runner mit Bash, Git, Python 3.11 oder neuer
-   (`python3`) und `mountpoint` aus `util-linux`. In der Runner-Konsole
+1. Nutze einen aktuellen Linux-Runner mit Bash, Git, `mktemp`, Python 3.11
+   oder neuer (`python3`) und `mountpoint` aus `util-linux`. In der Runner-Konsole
    sollten `python3 --version`, `mountpoint /red-cogs` und `test -w /red-cogs`
    erfolgreich sein.
 2. Registriere den Runner nach Anleitung deines Images über **Settings → Actions
    → Runners**. Ergänze das [Label](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/apply-labels)
    `unraid-red` und behalte `self-hosted` und `linux` bei.
-3. Lege unter **Settings → Secrets and variables → Actions → Variables**
+3. Begrenze das Environment `unraid` unter **Settings → Environments** auf
+   den Branch `main`. Behalte die separate Einschränkung für alle Workflows
+   aus Schritt 1 bei. Die Auswahl erlaubter Actions regelt nur, welche
+   Bausteine ein Workflow verwenden darf.
+4. Lege unter **Settings → Secrets and variables → Actions → Variables**
    die Repository-Variable `UNRAID_DEPLOY_ENABLED` mit dem Wert `true` an.
    Der Workflow benötigt keine eigenen Secrets.
-4. Starte unter **Actions → Deploy to Unraid → Run workflow** einen Lauf für
+5. Starte unter **Actions → Deploy to Unraid → Run workflow** einen Lauf für
    `main` oder pushe auf `main`. Prüfe danach im Red-Container
    `cat /red-cogs/live/.revision`. Die Ausgabe muss der vollständigen Commit-ID
    des getesteten Stands entsprechen.
@@ -81,7 +93,7 @@ Führe dann als Bot-Owner in Discord diese Befehle aus.
 [p]load expenses
 ```
 
-Wähle anschließend den Ausgabenkanal gemäß README. Lade Memes bei Bedarf
+Starte `[p]compare` direkt im gewünschten Kanal. Lade Memes bei Bedarf
 mit `[p]load memes`, sobald die [Voraussetzungen](../THIRD_PARTY_NOTICES.md)
 erfüllt sind. Nach späteren Updates genügt [reload](https://docs.discord.red/en/stable/cog_guides/core.html#reload).
 Red lädt dabei auch zuvor inaktive Cogs, nenne also nur die gewünschten Pakete.
@@ -109,6 +121,8 @@ Bibliotheken gehören nicht zum Code-Backup.
 
 | Symptom | Prüfung |
 | --- | --- |
+| Tests brechen beim Einrichten von Python ab | Prüfe, ob das [Ubuntu-Runner-Image](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md) noch Python 3.11 im Toolcache enthält. |
+| Git-Abruf schlägt fehl | Beide Runner brauchen HTTPS-Zugriff auf GitHub. Der Abruf setzt ein öffentliches Repository voraus. |
 | Job übersprungen | CI erfolgreich, Branch `main`, Repository kein Fork und Variable exakt `true`? Ein veralteter Lauf mit abweichender Commit-ID kopiert nichts. |
 | Job wartet | Ist der Runner online und hat er alle drei Labels? Sind Gruppen- und Richtlinienfreigaben korrekt? |
 | `Unmanaged` oder `Locally modified` | Sichere lokale Änderungen außerhalb von `live` und `previous`. Der Workflow bricht vor dem Überschreiben unbekannter oder geänderter Inhalte ab. Prüfe den Read-Only-Mount, damit Red keine `__pycache__`-Ordner anlegt. |

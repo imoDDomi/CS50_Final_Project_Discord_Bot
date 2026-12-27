@@ -29,6 +29,9 @@ und symbolischer Links laufen in der GitHub-CI auf Ubuntu.
    `info.json`, Einrichtung und [Lizenzhinweise](THIRD_PARTY_NOTICES.md).
    Halte die Datenschutzhinweise aktuell.
 4. Prüfe Workflow-Änderungen zusätzlich mit [actionlint](https://github.com/rhysd/actionlint).
+   Beide Workflows verwenden ausschließlich lokale Schritte. Die Tests laufen
+   auf GitHubs Ubuntu-Runner mit dem vorinstallierten Python 3.11. Führe für
+   Pull Requests die Tests vorab lokal aus.
    Das Deployment kopiert nur die Dateien aus der Liste in
    [scripts/deploy.py](scripts/deploy.py). Ergänze diese und die zugehörigen Tests,
    falls neue Paketdaten benötigt werden.

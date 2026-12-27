@@ -41,6 +41,9 @@ Prüfe auch deren `LICENSE`- und `NOTICE`-Dateien im jeweiligen Paket.
 | Async PRAW und Async PRAW Core | Zugriff auf die Reddit Data API | BSD-2-Clause für [Async PRAW](https://github.com/praw-dev/asyncpraw/blob/main/LICENSE.txt) und [Async PRAW Core](https://raw.githubusercontent.com/praw-dev/asyncprawcore/main/LICENSE.txt) |
 | python-dotenv | Konfiguration von Memes | [BSD-3-Clause](https://github.com/theskumar/python-dotenv/blob/main/LICENSE) |
 
+Die Workflow-Tests lesen YAML-Dateien mit dem separat installierten
+[PyYAML (MIT)](https://github.com/yaml/pyyaml/blob/6.0.3/LICENSE).
+
 ## Bot betreiben
 
 Die Softwarelizenz erteilt keine Rechte an fremden Beiträgen, Bildern,

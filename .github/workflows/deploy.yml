@@ -5,8 +5,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: unraid-red-${{ github.ref }}
@@ -23,27 +22,34 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.repository == 'imoDDomi/CS50_Final_Project_Discord_Bot' &&
       github.event.repository.fork == false &&
+      github.actor == github.repository_owner &&
       github.triggering_actor == github.repository_owner &&
       vars.UNRAID_DEPLOY_ENABLED == 'true'
     runs-on: [self-hosted, linux, unraid-red]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: refs/heads/main
-          persist-credentials: false
-
       - name: Publish the tested commit to the Red bind mount
         shell: bash
+        env:
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_NOSYSTEM: "1"
+          GIT_TERMINAL_PROMPT: "0"
         run: |
-          set -eu
-          head=$(git rev-parse HEAD)
-          if [[ "$head" != "$GITHUB_SHA" ]]; then
-            echo "::notice::main has changed. Skipping this outdated run."
-            exit 0
-          fi
+          set -euo pipefail
           if ! mountpoint -q /red-cogs; then
             echo "::error::Bind the dedicated Unraid cog directory to /red-cogs in the runner."
             exit 1
           fi
-          python3 -I scripts/deploy.py /red-cogs "$GITHUB_SHA"
+
+          # Never reuse a previous job's repository, hooks or credentials.
+          src=$(mktemp -d "$RUNNER_TEMP/red-cogs.XXXXXXXX")
+          trap 'rm -rf -- "$src"' EXIT
+          git init --quiet --template= "$src"
+          git -C "$src" fetch --quiet --depth=1 --no-tags "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main
+          head=$(git -C "$src" rev-parse --verify 'FETCH_HEAD^{commit}')
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "::notice::main has changed. Skipping this outdated run."
+            exit 0
+          fi
+          git -C "$src" checkout --quiet --detach "$GITHUB_SHA"
+          python3 -I "$src/scripts/deploy.py" /red-cogs "$GITHUB_SHA"

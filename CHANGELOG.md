@@ -27,6 +27,9 @@
   21 Uhr Berliner Zeit und auf eigene Meme-Links beschränkte Moderation.
 - GitHub Actions mit Tests vor der Veröffentlichung, Wiederherstellung der
   vorherigen Version und optionalem lokalem Reload auf Unraid.
+- CI und Deployment funktionieren mit der GitHub-Einstellung „Nur lokale
+  Actions“. Der NAS-Runner gleicht den aktuellen Stand von `main` mit der
+  getesteten Commit-ID ab.
 
 ## v0.2
 
