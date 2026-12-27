@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 
+import asyncio
 from datetime import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -8,12 +9,17 @@ import discord
 import pytest
 from asyncprawcore.exceptions import AsyncPrawcoreException
 from discord.ext import commands
+from redbot.core.commands import PrivilegeLevel
+from redbot.core.utils.views import SetApiModal
 
 import memes as package
 from memes import memes
+from memes.api import ApiService
+from memes.reddit_api import REDDIT, ApiSetup, RedditForm, user_agent
 
 pytestmark = pytest.mark.asyncio
 LINK = "Meme · Reddit · `u/test_author` · <https://www.reddit.com/comments/abc/>"
+TOKENS = {"client_id": "sample", "client_secret": "private-value", "user_agent": "test user agent"}
 
 
 async def items(*values):
@@ -21,18 +27,28 @@ async def items(*values):
         yield value
 
 
+@pytest.fixture(autouse=True)
+def isolate_credentials(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    for key in REDDIT.fields:
+        monkeypatch.delenv(key.upper(), raising=False)
+        monkeypatch.delenv(f"REDDIT_{key.upper()}", raising=False)
+
+
 @pytest.fixture
 def cog(monkeypatch):
     monkeypatch.setattr(memes.Config, "get_conf", Mock(return_value=Mock()))
     bot = Mock(
-        wait_until_red_ready=AsyncMock(), cog_disabled_in_guild=AsyncMock(return_value=False)
+        get_shared_api_tokens=AsyncMock(return_value={}),
+        wait_until_red_ready=AsyncMock(),
+        cog_disabled_in_guild=AsyncMock(return_value=False),
     )
     return memes.Memes(bot)
 
 
 @pytest.fixture
 def ctx():
-    return Mock(send=AsyncMock(), channel=Mock(send=AsyncMock()))
+    return Mock(send=AsyncMock(), channel=Mock(send=AsyncMock()), clean_prefix="!")
 
 
 def submission(ident, **overrides):
@@ -47,12 +63,14 @@ def submission(ident, **overrides):
 
 async def test_register_and_unload_without_network(monkeypatch):
     monkeypatch.setattr(memes.Config, "get_conf", Mock(return_value=Mock()))
-    monkeypatch.setattr(memes, "_reddit_client", lambda: None)
     async with commands.Bot(command_prefix="!", intents=discord.Intents.none()) as bot:
+        bot.get_shared_api_tokens = AsyncMock(return_value={})
         await package.setup(bot)
-        assert all(bot.get_command(name) for name in ("post", "memedelete", "memechannel"))
+        bot.get_shared_api_tokens.assert_awaited_once_with("reddit")
+        for name in ("post", "memedelete", "memechannel", "memeapi"):
+            assert bot.get_command(name)
         await bot.remove_cog("Memes")
-        assert bot.get_command("post") is None
+        assert bot.get_command("post") is None and bot.get_command("memeapi") is None
 
 
 async def test_returns_only_safe_post_permalink(cog, ctx):
@@ -97,9 +115,6 @@ async def test_bad_input_and_reddit_errors_do_not_leak_data(cog, ctx, caplog):
 
 
 async def test_legacy_env_reload_and_unload(cog, monkeypatch, tmp_path, caplog):
-    monkeypatch.chdir(tmp_path)
-    for key in ("CLIENT_ID", "CLIENT_SECRET", "USER_AGENT"):
-        monkeypatch.delenv(key, raising=False)
     reddit = Mock(close=AsyncMock())
     create = Mock(return_value=reddit)
     monkeypatch.setattr(memes.asyncpraw, "Reddit", create)
@@ -124,6 +139,190 @@ async def test_legacy_env_reload_and_unload(cog, monkeypatch, tmp_path, caplog):
     assert "private-value" not in caplog.text
 
 
+async def test_shared_tokens_take_priority_and_other_services_are_ignored(cog, ctx, monkeypatch):
+    monkeypatch.setenv("REDDIT_CLIENT_SECRET", "unused")
+    cog.bot.get_shared_api_tokens.return_value = {**TOKENS, "password": "unrelated"}
+    create = Mock(return_value=Mock(close=AsyncMock()))
+    monkeypatch.setattr(memes.asyncpraw, "Reddit", create)
+    await cog.cog_load()
+    await cog.on_red_api_tokens_update("spotify", {"client_id": "other"})
+    create.assert_called_once_with(**TOKENS)
+    await cog.memeapi.callback(cog, ctx)
+    assert "aus Red geladen" in ctx.send.call_args.args[0]
+    assert "private-value" not in str(ctx.send.call_args)
+    await cog.cog_unload()
+
+
+async def test_prefixed_env_isolated_from_legacy_and_other_apis(tmp_path, monkeypatch):
+    (tmp_path / ".env").write_text(
+        "REDDIT_CLIENT_ID=reddit\nREDDIT_CLIENT_SECRET=local\nREDDIT_USER_AGENT=agent\n"
+        "CLIENT_ID=legacy\nCLIENT_SECRET=unrelated\nUSER_AGENT=legacy\n"
+    )
+    monkeypatch.setenv("REDDIT_CLIENT_SECRET", "docker")
+    source, values = await REDDIT.resolve({})
+    assert source == "REDDIT_*"
+    assert values == {"client_id": "reddit", "client_secret": "docker", "user_agent": "agent"}
+    other = ApiService("example", ("client_id", "client_secret"))
+    assert await other.resolve({}) == (None, {})
+    monkeypatch.setenv("EXAMPLE_CLIENT_ID", "separate")
+    assert (await other.resolve({}))[1] == {"client_id": "separate", "client_secret": ""}
+
+
+async def test_incomplete_settings_never_mix_secrets(cog, ctx, monkeypatch, caplog):
+    for key, value in TOKENS.items():
+        monkeypatch.setenv(key.upper(), value)
+    monkeypatch.setenv("REDDIT_CLIENT_SECRET", "different")
+    create = Mock()
+    monkeypatch.setattr(memes.asyncpraw, "Reddit", create)
+    await cog.cog_load()
+    await cog.on_red_api_tokens_update("reddit", {"client_id": "only-id", "user_agent": "ua"})
+    create.assert_not_called()
+    assert not cog.daily_post.is_running()
+    await cog.memeapi.callback(cog, ctx)
+    assert "client_secret" in ctx.send.call_args.args[0]
+    assert "only-id" not in str(ctx.send.call_args)
+    assert "private-value" not in caplog.text
+
+
+async def test_updates_restart_only_the_client_and_stop_on_removal(cog, monkeypatch):
+    first, second = Mock(close=AsyncMock()), Mock(close=AsyncMock())
+    create = Mock(side_effect=[first, second])
+    monkeypatch.setattr(memes.asyncpraw, "Reddit", create)
+    await cog.cog_load()
+    assert not cog.daily_post.is_running()
+    await cog.on_red_api_tokens_update("reddit", TOKENS)
+    task = cog.daily_post.get_task()
+    assert task and cog.daily_post.is_running()
+    await cog.on_red_api_tokens_update("reddit", {**TOKENS, "user_agent": "u/demo"})
+    first.close.assert_awaited_once()
+    assert cog.reddit is second and cog.daily_post.get_task() is task
+    assert create.call_args.kwargs["user_agent"] == user_agent("demo")
+    await cog.on_red_api_tokens_update("reddit", {})
+    second.close.assert_awaited_once()
+    assert cog.reddit is None and not cog.daily_post.is_running()
+    await cog.cog_unload()
+    await cog.on_red_api_tokens_update("reddit", TOKENS)
+    assert create.call_count == 2
+
+
+async def test_removing_red_keys_reactivates_configured_container(cog, monkeypatch):
+    for key, value in TOKENS.items():
+        monkeypatch.setenv("REDDIT_" + key.upper(), value)
+    create = Mock(side_effect=lambda **kwargs: Mock(close=AsyncMock()))
+    monkeypatch.setattr(memes.asyncpraw, "Reddit", create)
+    await cog.on_red_api_tokens_update("reddit", {**TOKENS, "client_id": "in-red"})
+    await cog.on_red_api_tokens_update("reddit", {})
+    assert create.call_args.kwargs == TOKENS
+    assert cog.reddit and cog.daily_post.is_running()
+    await cog.cog_unload()
+
+
+async def test_rotation_during_request_waits_for_old_client(cog, monkeypatch):
+    first, second = Mock(close=AsyncMock()), Mock(close=AsyncMock())
+    monkeypatch.setattr(memes.asyncpraw, "Reddit", Mock(side_effect=[first, second]))
+    started, resume = asyncio.Event(), asyncio.Event()
+
+    async def delayed(client, subreddit):
+        assert client is first
+        started.set()
+        await resume.wait()
+        return LINK
+
+    monkeypatch.setattr(memes, "_pick_post", delayed)
+    await cog.on_red_api_tokens_update("reddit", TOKENS)
+    request = asyncio.create_task(cog._fetch("memes"))
+    await asyncio.wait_for(started.wait(), timeout=1)
+    rotation = asyncio.create_task(cog.on_red_api_tokens_update("reddit", TOKENS))
+    await asyncio.sleep(0)
+    assert cog.reddit is second
+    first.close.assert_not_awaited()
+    resume.set()
+    assert await request is None
+    await rotation
+    first.close.assert_awaited_once()
+    await cog.cog_unload()
+
+
+async def test_setup_errors_do_not_reveal_credentials(cog, ctx, monkeypatch, caplog):
+    create = Mock(side_effect=ValueError("private-value"))
+    monkeypatch.setattr(memes.asyncpraw, "Reddit", create)
+    await cog.on_red_api_tokens_update("reddit", TOKENS)
+    assert cog.reddit is None
+    await cog.memeapi.callback(cog, ctx)
+    assert "private-value" not in caplog.text
+    assert "private-value" not in str(ctx.send.call_args)
+
+
+def interaction(owner=True):
+    return Mock(
+        client=Mock(is_owner=AsyncMock(return_value=owner), set_shared_api_tokens=AsyncMock()),
+        response=AsyncMock(),
+    )
+
+
+async def test_setup_requires_bot_owner_at_each_step(cog, ctx):
+    assert cog.memeapi.requires.privilege_level == PrivilegeLevel.BOT_OWNER
+    await cog.memeapi.callback(cog, ctx)
+    view = ctx.send.call_args.kwargs["view"]
+    denied = interaction(owner=False)
+    await view.setup_reddit.callback(denied)
+    await view.setup_other.callback(denied)
+    denied.response.send_modal.assert_not_awaited()
+    await RedditForm("!").on_submit(denied)
+    denied.client.set_shared_api_tokens.assert_not_awaited()
+    assert denied.response.send_message.await_count == 3
+    assert all(call.kwargs["ephemeral"] for call in denied.response.send_message.call_args_list)
+
+
+async def test_owner_setup_uses_shared_storage_and_native_form_for_other_services(caplog):
+    view = ApiSetup("!")
+    owner = interaction()
+    await view.setup_reddit.callback(owner)
+    form = owner.response.send_modal.call_args.args[0]
+    assert isinstance(form, RedditForm) and len(form.children) == 3
+    assert not form.client_secret.default
+    form.client_id._value = TOKENS["client_id"]
+    form.client_secret._value = TOKENS["client_secret"]
+    form.username._value = "/u/demo"
+    await form.on_submit(owner)
+    owner.client.set_shared_api_tokens.assert_awaited_once_with(
+        "reddit", client_id="sample", client_secret="private-value", user_agent=user_agent("demo")
+    )
+    assert user_agent("demo").endswith(" (by /u/demo)")
+    assert owner.response.send_message.call_args.kwargs["ephemeral"]
+    assert "private-value" not in str(owner.response.send_message.call_args)
+    assert "private-value" not in caplog.text
+    await view.setup_other.callback(owner)
+    other = owner.response.send_modal.call_args.args[0]
+    assert isinstance(other, SetApiModal) and other.default_service is None
+    service = getattr(other.service_input, "component", other.service_input)
+    keys = getattr(other.token_input, "component", other.token_input)
+    service._value = "example"
+    keys._value = "api_key fixture"
+    await other.on_submit(owner)
+    owner.client.set_shared_api_tokens.assert_awaited_with("example", api_key="fixture")
+
+
+async def test_form_errors_never_log_or_return_submitted_values(caplog):
+    owner = interaction()
+    owner.response.is_done = Mock(return_value=False)
+    await RedditForm("!").on_error(owner, ValueError("private-value"))
+    assert owner.response.send_message.call_args.kwargs["ephemeral"]
+    assert "private-value" not in str(owner.response.send_message.call_args)
+    assert "private-value" not in caplog.text
+
+
+async def test_empty_or_invalid_form_does_not_replace_credentials():
+    form = RedditForm("!")
+    form.client_id._value = "sample"
+    form.client_secret._value = "private-value"
+    form.username._value = "@everyone"
+    owner = interaction()
+    await form.on_submit(owner)
+    owner.client.set_shared_api_tokens.assert_not_awaited()
+    assert owner.response.send_message.call_args.kwargs["ephemeral"]
+
+
 async def test_daily_must_be_explicitly_configured_and_can_be_cleared(cog, ctx):
     assert cog.memechannel.requires.user_perms.manage_guild
     cog.config.register_guild.assert_called_once_with(channel_id=None)
@@ -144,6 +343,7 @@ async def test_daily_must_be_explicitly_configured_and_can_be_cleared(cog, ctx):
 
 
 async def test_daily_skips_disabled_and_continues_after_failure(cog, monkeypatch):
+    cog.reddit = Mock()
     channels = [Mock(spec=discord.TextChannel, id=i, send=AsyncMock()) for i in (1, 2, 3)]
     guilds = [Mock(get_channel=Mock(return_value=channel)) for channel in channels]
     cog.config.all_guilds = AsyncMock(return_value={i: {"channel_id": i} for i in (1, 2, 3)})

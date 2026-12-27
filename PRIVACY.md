@@ -37,6 +37,11 @@ verlinke sie in der Bot-Hilfe. Beachte die [Plattformregeln](THIRD_PARTY_NOTICES
 ## Memes
 
 Red speichert pro Server die optionale Kanal-ID für den Tagespost.
+Bei Einrichtung über Discord speichert Red die API-Zugänge botweit.
+Der Reddit-User-Agent enthält den Reddit-Namen des Betreibers.
+Installierte Cogs können die gemeinsamen Zugangsdaten lesen. Der Bot-Owner
+kann den Dienst mit `[p]set api remove reddit` entfernen. Separat im Container
+oder in einer Datei hinterlegte Daten bleiben dabei erhalten.
 Der Bot übermittelt an Reddit den angefragten Subreddit-Namen und technische
 Anfragedaten. Im Discord-Kanal erscheint ein Link mit Reddit-Nutzernamen.
 Der Bot versucht nach 24 Stunden, die Antwort zu löschen. Details und

@@ -38,6 +38,32 @@ und symbolischer Links laufen in der GitHub-CI auf Ubuntu.
 5. Beschreibe im Pull Request die Auswirkungen auf bestehende Installationen
    und die ausgeführten Tests. Prüfe den Diff auf Zugangsdaten.
 
+## Weitere Dienste für Memes
+
+Nutze pro Dienst einen eigenen Namen in [Reds API-Verwaltung](https://docs.discord.red/en/stable/cog_guides/core.html#set-api).
+Das Formular **Weitere API einrichten** ist bereits dafür verfügbar. Für einen
+Dienst namens `example` mit einem Feld `api_key` genügt zum Lesen im Cog
+der Helfer aus [memes/api.py](memes/api.py).
+
+```python
+from .api import ApiService
+
+EXAMPLE = ApiService("example", ("api_key",))
+
+
+async def load_example(bot):
+    tokens = await bot.get_shared_api_tokens(EXAMPLE.name)
+    _, values = await EXAMPLE.resolve(tokens)
+    return values.get("api_key") or None
+```
+
+Ohne Red-Eintrag greift hier `EXAMPLE_API_KEY` im Container oder in der
+privaten `.env`. Halte die unpräfixierten Variablen der Altinstallation
+Reddit vorbehalten. Prüfe beim Ereignis `on_red_api_tokens_update` den
+Dienstnamen, bevor du den zugehörigen Client erneuerst. Ergänze für neue
+Meme-Quellen den eigentlichen Abruf, Inhaltsfilter, Herkunftsangaben sowie
+Tests und Hinweise zu Nutzungsbedingungen und Datenschutz.
+
 Mit einem Beitrag stimmst du der Veröffentlichung deines eigenen Codes unter
 der [MIT-Lizenz](LICENSE.MD) zu. Bei Sicherheitsproblemen gilt der
 [vertrauliche Meldeweg](SECURITY.md).

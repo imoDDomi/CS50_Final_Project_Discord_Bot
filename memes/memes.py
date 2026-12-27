@@ -2,9 +2,9 @@
 
 import asyncio
 import logging
-import os
 import random
 import re
+from configparser import Error as ConfigError
 from contextlib import suppress
 from datetime import datetime, time
 from typing import Literal
@@ -15,8 +15,9 @@ import discord
 from asyncpraw.exceptions import AsyncPRAWException
 from asyncprawcore.exceptions import AsyncPrawcoreException
 from discord.ext import tasks
-from dotenv import dotenv_values
 from redbot.core import Config, commands
+
+from .reddit_api import REDDIT, ApiSetup, user_agent
 
 log = logging.getLogger("red.memes")
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -24,18 +25,6 @@ REDDIT_ERRORS = (AsyncPRAWException, AsyncPrawcoreException, TimeoutError)
 POST_PATTERN = re.compile(
     r"Meme · Reddit · `u/[A-Za-z0-9_-]+` · <https://www\.reddit\.com/comments/[a-z0-9]+/>"
 )
-
-
-def _reddit_client() -> asyncpraw.Reddit | None:
-    # Keep secrets out of the cog directory and out of other cogs' process environment.
-    values = dotenv_values(".env", interpolate=False)
-    credentials = {
-        key.lower(): (os.getenv(key, values.get(key)) or "").strip()
-        for key in ("CLIENT_ID", "CLIENT_SECRET", "USER_AGENT")
-    }
-    if not all(credentials.values()):
-        return None
-    return asyncpraw.Reddit(**credentials)
 
 
 async def _pick_post(reddit: asyncpraw.Reddit, name: str) -> str | None:
@@ -82,29 +71,95 @@ class Memes(commands.Cog):
         self.config = Config.get_conf(self, identifier=816629615673485, force_registration=True)
         self.config.register_guild(channel_id=None)
         self.reddit = None
+        self._reddit_status = "Zugang fehlt."
+        self._updates = asyncio.Lock()
+        self._requests = set()
+        self._closed = False
 
     async def cog_load(self):
-        self.reddit = _reddit_client()
-        if self.reddit is not None:
-            self.daily_post.start()
-        else:
-            log.warning("Reddit-Zugang fehlt. Memes versendet keine Beiträge.")
+        self._closed = False
+        await self._configure_reddit(await self.bot.get_shared_api_tokens(REDDIT.name))
 
     async def cog_unload(self):
-        task = self.daily_post.get_task()
-        if task is not None and not task.done():
-            self.daily_post.cancel()
-            with suppress(asyncio.CancelledError):
-                await task
-        if self.reddit is not None:
-            await self.reddit.close()
-            self.reddit = None
+        self._closed = True
+        async with self._updates:
+            await self._replace_reddit(None)
+
+    @commands.Cog.listener()
+    async def on_red_api_tokens_update(self, service_name, api_tokens):
+        if service_name == REDDIT.name:
+            await self._configure_reddit(api_tokens)
+
+    async def _configure_reddit(self, tokens):
+        async with self._updates:
+            if self._closed:
+                return
+            client = None
+            try:
+                source, values = await REDDIT.resolve(tokens)
+                missing = [key for key in REDDIT.fields if not values.get(key)]
+                if not source:
+                    self._reddit_status = "Zugang fehlt."
+                elif missing:
+                    fields = ", ".join(f"`{key}`" for key in missing)
+                    self._reddit_status = f"{source} unvollständig. Bitte ergänze {fields}."
+                else:
+                    # Red's built-in set api form splits tokens on spaces. Accept u/name there.
+                    if match := re.fullmatch(r"/?u/([A-Za-z0-9_-]{1,20})", values["user_agent"]):
+                        values["user_agent"] = user_agent(match[1])
+                    client = asyncpraw.Reddit(**values)
+                    self._reddit_status = f"Zugang aus {source} geladen."
+            except (*REDDIT_ERRORS, ConfigError, OSError, ValueError, RuntimeError) as exc:
+                self._reddit_status = "Zugang konnte nicht geladen werden."
+                log.warning("Reddit-Einrichtung fehlgeschlagen (%s).", type(exc).__name__)
+            await self._replace_reddit(client)
+
+    async def _replace_reddit(self, client):
+        previous, self.reddit = self.reddit, client
+        if client is None:
+            task = self.daily_post.get_task()
+            if task is not None and not task.done():
+                self.daily_post.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+        elif not self.daily_post.is_running():
+            self.daily_post.start()
+
+        if previous is not None:
+            # Only wait for the requests that were using the previous session.
+            if self._requests:
+                await asyncio.wait(self._requests)
+            await previous.close()
+
+    async def _fetch(self, subreddit: str) -> str | None:
+        client = self.reddit
+        if client is None:
+            return None
+        request = asyncio.create_task(_pick_post(client, subreddit))
+        self._requests.add(request)
+        request.add_done_callback(self._requests.discard)
+        async with asyncio.timeout(30):
+            link = await request
+        return link if self.reddit is client else None
 
     async def red_get_data_for_user(self, *, user_id: int):
         return {}
 
     async def red_delete_data_for_user(self, **kwargs):
-        """Only server configuration is stored."""
+        """Only server configuration is stored by this cog. Red manages shared API keys."""
+
+    @commands.command()
+    @commands.is_owner()
+    async def memeapi(self, ctx):
+        """Zeigt den Reddit-Status und öffnet die API-Einrichtung für den Bot-Owner."""
+        await ctx.send(
+            f"**Reddit** · {self._reddit_status}\n"
+            "Red speichert Zugänge botweit. Gib die Daten nur im Formular ein.\n"
+            f"Gespeicherte Dienste anzeigen mit `{ctx.clean_prefix}set api list`.",
+            view=ApiSetup(ctx.clean_prefix),
+            delete_after=180,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
 
     @commands.command()
     @commands.guild_only()
@@ -117,7 +172,7 @@ class Memes(commands.Cog):
             await ctx.send("Tägliche Meme-Links sind ausgeschaltet.")
             return
         if self.reddit is None:
-            await ctx.send("Der Bot-Betreiber muss zuerst den Reddit-Zugang einrichten.")
+            await ctx.send(f"Der Bot-Owner kann Reddit mit `{ctx.clean_prefix}memeapi` einrichten.")
             return
         if channel.guild != ctx.guild or not channel.permissions_for(ctx.author).view_channel:
             await ctx.send("Wähle einen für dich sichtbaren Textkanal dieses Servers.")
@@ -139,7 +194,7 @@ class Memes(commands.Cog):
             if not isinstance(channel, discord.TextChannel):
                 continue
             try:
-                link = await _pick_post(self.reddit, "memes")
+                link = await self._fetch("memes")
                 if link and await self.config.guild(guild).channel_id() == channel.id:
                     await _send_post(channel, link)
             except (*REDDIT_ERRORS, discord.HTTPException) as exc:
@@ -162,10 +217,10 @@ class Memes(commands.Cog):
             await ctx.send("Gib nur den Subreddit-Namen ein, zum Beispiel `memes`.")
             return
         if self.reddit is None:
-            await ctx.send("Der Bot-Betreiber muss zuerst den Reddit-Zugang einrichten.")
+            await ctx.send(f"Der Bot-Owner kann Reddit mit `{ctx.clean_prefix}memeapi` einrichten.")
             return
         try:
-            link = await _pick_post(self.reddit, subreddit)
+            link = await self._fetch(subreddit)
         except REDDIT_ERRORS as exc:
             log.warning("Reddit-Abfrage fehlgeschlagen (%s).", type(exc).__name__)
             await ctx.send("Subreddit nicht erreichbar. Prüfe den Namen oder versuche es später.")

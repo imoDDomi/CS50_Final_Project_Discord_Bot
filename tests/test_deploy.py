@@ -62,7 +62,15 @@ def test_red_loads_and_reloads_both_deployed_packages(tmp_path):
     subprocess.run(
         [sys.executable, "-I", "-B", str(repo / "tests" / "red_smoke.py")],
         cwd=tmp_path,
-        env=dict(os.environ, CLIENT_ID="", CLIENT_SECRET="", USER_AGENT=""),
+        env=dict(
+            os.environ,
+            CLIENT_ID="",
+            CLIENT_SECRET="",
+            USER_AGENT="",
+            REDDIT_CLIENT_ID="",
+            REDDIT_CLIENT_SECRET="",
+            REDDIT_USER_AGENT="",
+        ),
         check=True,
         timeout=30,
     )

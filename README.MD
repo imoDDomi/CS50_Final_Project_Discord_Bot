@@ -155,11 +155,18 @@ lautet der Befehl `[p]reload expenses memes`. Optional übernimmt das ein
 
 ### Memes ergänzen
 
-Kläre vorab die [Reddit-Freigabe](https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy)
-und richte die [OAuth-Zugangsdaten](docs/MEMES.md) im Bot-Container ein.
-Für den Unraid-Pfad installierst du zusätzlich
-`[p]pipinstall asyncpraw>=8,<9 python-dotenv>=1,<2` und lädst `[p]load memes`.
-`[p]post memes` sendet einen Link mit Quellenangabe. Tagesposts sind anfangs aus.
+Kläre vorab die [Reddit-Freigabe](https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy).
+Für die erste Installation auf Unraid nutze `[p]pipinstall asyncpraw>=8,<9 python-dotenv>=1,<2`
+und anschließend `[p]load memes`.
+
+1. Schicke dem Bot als Bot-Owner eine Direktnachricht mit **`[p]memeapi`**.
+2. Klicke **Reddit einrichten** und trage Client-ID, Client-Secret und Reddit-Namen
+   ins Formular ein. Memes erstellt den User-Agent und übernimmt die Daten sofort.
+3. Teste im Serverkanal mit `[p]post memes`. Tagesposts sind anfangs aus.
+
+Über **Weitere API einrichten** speicherst du Zugänge für andere Cogs in Red.
+Bestehende Docker-Zugänge bleiben verwendbar. Die [Memes-Anleitung](docs/MEMES.md)
+erklärt die Reihenfolge und das Entfernen von Zugängen.
 
 ### Ohne eigenen Runner installieren
 

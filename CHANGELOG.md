@@ -23,6 +23,9 @@
 
 ### Memes und Betrieb
 
+- `[p]memeapi` öffnet die Reddit-Einrichtung und Reds Formular für weitere
+  Dienste. Änderungen an Reds Reddit-Zugang greifen ohne Neustart.
+  `REDDIT_*` und bisherige Docker-Variablen bleiben als Alternative nutzbar.
 - Verweise auf Reddit-Originale mit Urheberangabe, optionaler Tagespost um
   21 Uhr Berliner Zeit und auf eigene Meme-Links beschränkte Moderation.
 - GitHub Actions mit Tests vor der Veröffentlichung, Wiederherstellung der
