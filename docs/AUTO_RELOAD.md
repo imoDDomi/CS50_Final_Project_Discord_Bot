@@ -36,8 +36,10 @@ exec docker exec -i redbot python -P - expenses \
   < /mnt/user/appdata/red-cog-admin/auto_reload.py
 ```
 
-Wähle für **beide** Cogs `expenses memes` anstelle von `expenses`, sobald
-die [Voraussetzungen für Memes](MEMES.md) erfüllt sind. Red lädt auch
+Nenne nur die gewünschten Pakete, z. B. `expenses movies` oder `expenses memes movies`.
+Für [Movies](MOVIES.md) braucht der Helfer die aktuelle Paketliste. Aktualisiere
+bei einer älteren Installation auch die separat abgelegte Kopie von `auto_reload.py`.
+Beachte die [Voraussetzungen für Memes](MEMES.md). Red lädt auch
 zuvor entladene Cogs. Führe das Skript einmal mit **Run Script** aus und
 prüfe die Ausgabe mit der Commit-ID. Wähle danach **Custom** mit
 `* * * * *`. Ein einziger Zeitplan pro Container genügt.

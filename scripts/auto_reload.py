@@ -75,7 +75,7 @@ async def run(packages: list[str], state: BinaryIO) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("cogs", nargs="+", choices=("expenses", "memes"))
+    parser.add_argument("cogs", nargs="+", choices=("expenses", "memes", "movies"))
     packages = sorted(set(parser.parse_args().cogs))
 
     import fcntl  # Unraid's Linux containers

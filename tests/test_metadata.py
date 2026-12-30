@@ -8,7 +8,7 @@ from redbot.core.utils import get_end_user_data_statement_or_raise
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("name", ["expenses", "memes"])
+@pytest.mark.parametrize("name", ["expenses", "memes", "movies"])
 def test_cog_installation_metadata(name):
     folder = ROOT / name
     cog = Installable(folder)

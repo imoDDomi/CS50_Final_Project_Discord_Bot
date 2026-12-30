@@ -1,0 +1,399 @@
+# SPDX-License-Identifier: MIT
+
+import asyncio
+from contextlib import nullcontext
+from dataclasses import replace
+from datetime import date, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import aiohttp
+import discord
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+
+from movies import catalog, movies
+from movies.catalog import Catalog, CatalogError, Keys, Movie, parse_movie, trailer
+from movies.display import FilmList, credits, pages
+
+DAY = date(2026, 12, 31)
+MOVIE = Movie(42, "Sternenwind", "2026", DAY, (("Abo", ("Filmclub",)),))
+VIDEO = {"site": "YouTube", "type": "Trailer", "key": "abcd1234XYZ", "iso_639_1": "de"}
+
+
+def details(mid=42):
+    return {
+        "id": mid,
+        "title": "Sternenwind",
+        "original_language": "fr",
+        "spoken_languages": [{"iso_639_1": "fr"}],
+        "release_date": "2025-11-18",
+        "imdb_id": "tt1000001",
+        "runtime": 128,
+        "poster_path": "/film.jpg",
+        "genres": [{"name": "Drama"}, {"name": "Abenteuer"}],
+        "videos": {"results": [VIDEO]},
+        "release_dates": {
+            "results": [
+                {"iso_3166_1": "US", "release_dates": [{"type": 4, "release_date": "2025-11-18"}]},
+                {
+                    "iso_3166_1": "DE",
+                    "release_dates": [
+                        {"type": 3, "release_date": "2026-03-01", "certification": "12"},
+                        {"type": 4, "release_date": "2027-01-08"},
+                        {"type": 4, "release_date": "2026-12-31T00:00:00.000Z"},
+                    ],
+                },
+            ]
+        },
+        "watch/providers": {
+            "results": {
+                "US": {"flatrate": [{"provider_name": "US only"}]},
+                "DE": {
+                    "free": [{"provider_name": "Mediathek"}],
+                    "ads": [{"provider_name": "WerbeTV"}],
+                    "flatrate": [{"provider_name": "Filmclub"}] * 2,
+                    "buy": [
+                        {"provider_name": "Shop", "price": "12,99 €"},
+                        {"provider_name": "Kaufhaus"},
+                    ],
+                    "rent": [{"provider_name": "Shop"}, {"provider_name": "Verleih"}],
+                },
+            }
+        },
+    }
+
+
+def test_german_catalogue_with_all_access_types_without_price_or_language_filter():
+    movie = parse_movie(details())
+    assert movie.digital == DAY
+    assert movie.platforms == (
+        ("Abo", ("Filmclub",)),
+        ("Kostenlos", ("Mediathek",)),
+        ("Mit Werbung", ("WerbeTV",)),
+        ("Leihe", ("Verleih",)),
+        ("Kauf", ("Kaufhaus",)),
+        ("Leihe & Kauf", ("Shop",)),
+    )
+    ((card,),) = pages((replace(movie, rating="7.5"),))
+    assert card.thumbnail.url == "https://image.tmdb.org/t/p/w185/film.jpg"
+    for value in (
+        "Filmclub",
+        "Shop",
+        "Verleih",
+        "Mediathek",
+        "Kaufhaus",
+        "WerbeTV",
+        "IMDb 7,5/10",
+        "Drama · Abenteuer",
+        "FSK 12",
+        "2 Std. 08 Min.",
+        "Trailer DE",
+        "31.12.2026",
+    ):
+        assert card.description.count(value) == 1
+    assert not any(term in card.description for term in ("US only", "12,99", "€", "Tonspur"))
+    assert "JustWatch" in card.footer.text and "OMDb" in card.footer.text
+    assert "not endorsed or certified by TMDB" in credits().description
+
+
+def test_trailers_prefer_german_and_official_and_reject_untrusted_links():
+    videos = [
+        dict(VIDEO, official=True, iso_639_1="en"),
+        VIDEO,
+        dict(VIDEO, key="defg4567ABC", official=True),
+    ]
+    assert trailer({"results": videos}) == ("DE", "defg4567ABC")
+    assert trailer({"results": videos[:2]}) == ("DE", VIDEO["key"])
+    assert (
+        trailer({"results": [dict(VIDEO, type="Teaser"), dict(VIDEO, key="xxx](https://bad)")]})
+        is None
+    )
+    data = dict(details(), imdb_id="tt0000000/a", poster_path="https://invalid/", title="@everyone")
+    ((card,),) = pages((parse_movie(data),))
+    assert not card.thumbnail.url and "imdb.com" not in card.description
+    assert "@everyone" not in card.title
+
+
+def test_provider_lists_fit_discord_limits_and_keep_all_entries():
+    services = tuple(f"anbieter-{index:04}-" + "X" * 90 for index in range(90))
+    movie = replace(MOVIE, platforms=(("Abo", services),), title="X" * 400)
+    cards = pages((movie,))
+    assert len(cards) > 1
+    for page in cards:
+        assert sum(map(len, page)) <= 6000
+        assert all(len(e.description) <= 4096 and len(e.title) <= 256 for e in page)
+    text = " ".join(e.description for page in cards for e in page)
+    assert all(name in text for name in services)
+
+
+async def test_real_http_filters_and_paging_caches_ratings_and_isolates_credentials(monkeypatch):
+    calls = []
+
+    async def serve(request):
+        calls.append(request.path)
+        if request.path == "/omdb":
+            assert "Authorization" not in request.headers
+            assert dict(request.query) == {"i": "tt1000001", "apikey": "rating-only"}
+            return web.json_response({"Response": "True", "imdbRating": "8.3"})
+        assert request.headers["Authorization"] == "Bearer movie-only"
+        assert "apikey" not in request.query and "api_key" not in request.query
+        if request.path == "/discover/movie":
+            assert request.query["region"] == request.query["watch_region"] == "DE"
+            assert request.query["with_release_type"] == "4"
+            assert request.query["release_date.gte"] == "2026-12-25"
+            assert request.query["release_date.lte"] == DAY.isoformat()
+            assert set(request.query["with_watch_monetization_types"].split("|")) == set(
+                catalog.OFFERS
+            )
+            assert request.query["include_adult"] == "false"
+            ids = [42, 43, 44] if request.query["page"] == "1" else [43, 45, 46, 47]
+            return web.json_response({"total_pages": 2, "results": [{"id": i} for i in ids]})
+        if request.path == "/movie/42/videos":
+            assert request.query["language"] == "en-US"
+            return web.json_response({"results": [dict(VIDEO, iso_639_1="en")]})
+        assert request.query["language"] == "de-DE"
+        assert "watch/providers" in request.query["append_to_response"]
+        mid = int(request.path.split("/")[-1])
+        data = details(mid)
+        de = data["release_dates"]["results"][1]["release_dates"]
+        if mid == 42:
+            data["videos"] = {"results": []}
+        if mid == 43:
+            del data["watch/providers"]["results"]["DE"]
+        if mid == 44:
+            de.append({"type": 4, "release_date": "2024-06-11"})
+        if mid == 45:
+            de.pop()  # Future digital release, despite an earlier cinema release.
+        if mid == 46:
+            data["adult"] = True
+        if mid == 47:
+            del de[1:]  # Only US digital release.
+        return web.json_response(data)
+
+    app = web.Application()
+    app.router.add_get("/{path:.*}", serve)
+    async with TestServer(app) as server, aiohttp.ClientSession() as session:
+        monkeypatch.setattr(catalog, "TMDB", str(server.make_url("/")).rstrip("/"))
+        monkeypatch.setattr(catalog, "OMDB", str(server.make_url("/omdb")))
+        api = Catalog(session, Keys("movie-only", "ignored", "rating-only"))
+        first = DAY - timedelta(days=6)
+        result, again = await asyncio.gather(api.releases(first, DAY), api.releases(first, DAY))
+        assert again == result == await api.releases(DAY, DAY)
+        (movie,) = result
+        assert movie.id == 42 and movie.rating == "8.3" and movie.trailer == ("EN", VIDEO["key"])
+        assert calls.count("/discover/movie") == 2 and calls.count("/movie/43") == 1
+        await api.releases(first, DAY, force=True)
+        assert calls.count("/omdb") == 1 and calls.count("/discover/movie") == 4
+        assert not await api.releases(first, DAY, exclude=frozenset({42}))
+        assert not await api.releases(first, DAY, force=True, exclude=frozenset({42}))
+        assert calls.count("/movie/42") == 2  # Skip the already announced film.
+        assert await api.releases(first, DAY) == result  # Manual week still includes it.
+        assert calls.count("/movie/42") == 3
+
+
+async def test_search_shows_unknown_availability_and_handles_omdb_outage():
+    data = details()
+    del data["watch/providers"]["results"]["DE"]
+    api = Catalog(Mock(), Keys("", "key", "secret"))
+    api._get = AsyncMock(
+        side_effect=[
+            {"results": [{"id": 42}, {"id": 43, "adult": True}]},
+            data,
+            CatalogError("Limit"),
+        ]
+    )
+    result = await api.search("Sternenwind")
+    (movie,) = result
+    assert movie.title == "Sternenwind" and not movie.rating and not movie.platforms
+    assert "kein Anbieter" in pages(result)[0][0].description
+    assert api.omdb_failed
+    assert await api._rating("tt1234567") == ""
+    assert api._get.await_count == 3
+
+
+async def test_credentials_and_query_never_exposed_in_failure(caplog):
+    session = Mock()
+    session.get.side_effect = aiohttp.ClientError("url?api_key=key-value&query=my-search")
+    api = Catalog(session, Keys("", "key-value", ""))
+    with pytest.raises(CatalogError) as caught:
+        await api.search("my-search")
+    assert session.get.call_args.kwargs["allow_redirects"] is False
+    assert "key-value" not in repr(api.keys) + str(caught.value) + caplog.text
+    assert "my-search" not in str(caught.value) + caplog.text
+
+
+async def test_partial_details_retry_only_missing_providers_and_no_omdb_key_needed():
+    data = details()
+    providers = data.pop("watch/providers")
+    api = Catalog(Mock(), Keys("movie-only", "", ""))
+    api._get = AsyncMock(side_effect=[{"results": [{"id": 42}]}, data, providers])
+    (movie,) = await api.search("Sternenwind")
+    assert movie.platforms and not movie.rating
+    api._get.assert_awaited_with("/movie/42/watch/providers")
+    assert api._get.await_count == 3
+
+
+async def test_pages_are_shared_without_more_requests():
+    view = FilmList("Digitalstarts", tuple(replace(MOVIE, id=i) for i in range(7)))
+    assert len(view.pages) == 3 and view.payload()["view"] is view
+    user = Mock(response=AsyncMock(), permissions=discord.Permissions.none())
+    assert not await view.interaction_check(user)
+    user.response.send_message.assert_awaited_once()
+    user.permissions = discord.Permissions.all()
+    assert await view.interaction_check(user)
+    await view.next.callback(user)
+    assert "Seite 2/3" in user.response.edit_message.await_args.kwargs["content"]
+    await view.previous.callback(user)
+    assert view.index == 0 and view.previous.disabled and not view.next.disabled
+    assert view.payload()["allowed_mentions"].to_dict() == {"parse": []}
+    view.stop()
+
+
+@pytest.fixture
+def bot_setup(monkeypatch):
+    fields = {"started": None, "history": {}, "message_id": None, "channel_id": None}
+    state = fields.copy()
+    config = Mock()
+    config.all = AsyncMock(side_effect=state.copy)
+    config.channel_id = AsyncMock(side_effect=lambda: state["channel_id"])
+    config.set = AsyncMock(side_effect=state.update)
+    config.clear = AsyncMock(side_effect=lambda: state.update(fields))
+    config.history.set = AsyncMock(side_effect=lambda h: state.update(history=h))
+    monkeypatch.setattr(
+        movies.Config, "get_conf", Mock(return_value=Mock(guild=Mock(return_value=config)))
+    )
+    monkeypatch.setattr(movies, "today", lambda: DAY)
+    bot = Mock(
+        cog_disabled_in_guild=AsyncMock(return_value=False),
+        get_shared_api_tokens=AsyncMock(return_value={}),
+    )
+    guild = Mock(id=125)
+    channel = Mock(spec=discord.TextChannel, id=15, guild=guild, mention="#bot")
+    channel.permissions_for.return_value = discord.Permissions.all()
+    channel.send = AsyncMock(return_value=Mock(id=876))
+    channel.get_partial_message.return_value.edit = AsyncMock(return_value=Mock(id=876))
+    guild.get_channel.side_effect = lambda cid: channel if cid == channel.id else None
+    ctx = Mock(guild=guild, channel=channel, send=AsyncMock(), typing=nullcontext)
+    cog = movies.Movies(bot)
+    api = Mock(releases=AsyncMock(return_value=(MOVIE,)))
+    return SimpleNamespace(cog=cog, ctx=ctx, channel=channel, api=api, state=state)
+
+
+async def activate(setup):
+    setup.cog._api = AsyncMock(return_value=setup.api)
+    await setup.cog.movies_setchannel.callback(setup.cog, setup.ctx, setup.channel)
+
+
+async def test_daily_activation_concurrent_checks_restart_and_extra_provider(bot_setup):
+    s = bot_setup
+    await activate(s)
+    s.api.releases.assert_awaited_once_with(DAY, DAY, force=False, exclude=frozenset())
+    assert s.state["history"] == {DAY.isoformat(): [42]}
+    assert s.state["message_id"] == 876
+    s.channel.send.assert_awaited_once()
+    assert s.channel.send.await_args.kwargs["view"] is None
+    s.cog._active.clear()  # Same stored message after a Red reload.
+    s.api.releases.return_value = (replace(MOVIE, platforms=(("Abo", ("Filmclub", "Filmplus")),)),)
+    await asyncio.gather(s.cog._daily(s.ctx.guild), s.cog._daily(s.ctx.guild))
+    s.channel.send.assert_awaited_once()
+    s.channel.get_partial_message.assert_called_once_with(876)
+    edit = s.channel.get_partial_message.return_value.edit
+    edit.assert_awaited_once()
+    assert "Filmplus" in edit.await_args.kwargs["embeds"][0].description
+    s.api.releases.return_value += (replace(MOVIE, id=500),)
+    await s.cog.movies_check.callback(s.cog, s.ctx)
+    assert s.api.releases.await_args.kwargs["force"] is True
+    assert len(edit.await_args.kwargs["embeds"]) == 2 and s.channel.send.await_count == 1
+
+
+async def test_late_listings_are_sent_once_without_initial_backlog_or_empty_posts(
+    bot_setup, monkeypatch
+):
+    s = bot_setup
+    s.api.releases.return_value = ()
+    await activate(s)
+    s.channel.send.assert_not_awaited()
+    monkeypatch.setattr(movies, "today", lambda: DAY + timedelta(days=1))
+    s.api.releases.return_value = (MOVIE,)
+    await asyncio.gather(s.cog._daily(s.ctx.guild), s.cog._daily(s.ctx.guild))
+    s.channel.send.assert_awaited_once()
+    monkeypatch.setattr(movies, "today", lambda: DAY + timedelta(days=2))
+    s.api.releases.return_value = ()
+    await s.cog._daily(s.ctx.guild)
+    assert s.api.releases.await_args.kwargs["exclude"] == {MOVIE.id}
+    s.channel.send.assert_awaited_once()
+    s.api.releases.return_value += (replace(MOVIE, id=77, digital=movies.today()),)
+    await s.cog._daily(s.ctx.guild)
+    assert s.channel.send.await_count == 2 and len(s.channel.send.await_args.kwargs["embeds"]) == 1
+    monkeypatch.setattr(movies, "today", lambda: DAY + timedelta(days=10))
+    s.api.releases.return_value = ()
+    await s.cog._daily(s.ctx.guild)
+    assert not s.state["history"]
+    s.api.releases.assert_awaited_with(
+        DAY + timedelta(days=4), DAY + timedelta(days=10), force=False, exclude=frozenset()
+    )
+
+
+async def test_missing_keys_disabled_channel_and_inflight_cancellation(bot_setup):
+    s = bot_setup
+    await s.cog.movies_setchannel.callback(s.cog, s.ctx, s.channel)
+    assert "TMDB fehlt" in s.ctx.send.await_args.args[0]
+    assert not s.state["channel_id"]
+    s.channel.permissions_for.return_value = discord.Permissions.none()
+    await activate(s)
+    s.api.releases.assert_not_awaited()
+    s.channel.permissions_for.return_value = discord.Permissions.all()
+
+    async def disable_during_fetch(*args, **kwargs):
+        await s.cog.movies_setchannel.callback(s.cog, s.ctx, "off")
+        return (MOVIE,)
+
+    s.api.releases.side_effect = disable_during_fetch
+    await activate(s)
+    assert not s.state["channel_id"]
+    s.channel.send.assert_not_awaited()
+
+
+async def test_manual_search_and_preview_stay_in_invoking_channel(bot_setup):
+    s = bot_setup
+    s.cog._api = AsyncMock(return_value=s.api)
+    s.api.search = AsyncMock(return_value=(MOVIE,))
+    await s.cog.movies_search.callback(s.cog, s.ctx, title="Sternenwind")
+    assert s.ctx.send.await_args.kwargs["embeds"][0].title.startswith("Sternenwind")
+    await s.cog.movies_test.callback(s.cog, s.ctx)
+    assert "Vorschau" in s.ctx.send.await_args.kwargs["content"]
+    s.channel.send.assert_not_awaited()
+    assert s.state["message_id"] is None
+
+
+async def test_hourly_scheduler_skips_inactive_servers_and_survives_api_failure(bot_setup):
+    s = bot_setup
+    s.cog.config.all_guilds = AsyncMock(
+        return_value={
+            125: {"channel_id": 15},
+            126: {"channel_id": 16},
+            127: {"channel_id": None},
+        }
+    )
+    s.cog.bot.get_guild.side_effect = lambda guild_id: Mock(id=guild_id)
+    s.cog.bot.cog_disabled_in_guild.side_effect = lambda cog, guild: guild.id == 126
+    s.cog._daily = AsyncMock(side_effect=[CatalogError("API-Limit erreicht."), "Aktuell."])
+    assert s.cog.poll.hours == 1
+    await s.cog.poll()
+    assert "API-Limit erreicht" in s.cog._status[125]
+    await s.cog.poll()
+    assert set(s.cog._status) == {125} and "Aktuell" in s.cog._status[125]
+    assert s.cog._daily.await_count == 2
+
+
+async def test_removed_daily_post_is_not_recreated(bot_setup):
+    s = bot_setup
+    await activate(s)
+    s.api.releases.return_value += (replace(MOVIE, id=43),)
+    s.channel.get_partial_message.return_value.edit.side_effect = discord.NotFound(
+        SimpleNamespace(status=404, reason="gone"), "gone"
+    )
+    assert "entfernt" in await s.cog._daily(s.ctx.guild)
+    s.channel.send.assert_awaited_once()

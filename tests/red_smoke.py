@@ -21,7 +21,7 @@ async def run():
         await _downloader._init(bot)
         await bot._cog_mgr.add_path(Path.cwd() / "live")
         core = Core(bot)
-        packages = ["expenses", "memes"]
+        packages = ["expenses", "memes", "movies"]
         initial = await core._load(packages)
         assert initial["loaded_packages"] == packages, initial
         # Exercise Red's actual service storage and events without making an API request.
@@ -38,8 +38,27 @@ async def run():
         assert memes.reddit.config.user_agent.endswith(" (by /u/demo)")
         old = bot.get_cog("Expenses")
         await old.config.guild_from_id(42).aliases.set({"coc": "Clash of Clans"})
+        movies = bot.get_cog("Movies")
+        assert movies.poll.is_running()
+        await bot.set_shared_api_tokens("tmdb", token="test-token")
+        await bot.set_shared_api_tokens("omdb", api_key="fixture")
+        catalog = await movies._api()
+        assert catalog.keys.token == "test-token" and catalog.keys.omdb == "fixture"
+        await movies.config.guild_from_id(42).set(
+            {
+                "started": "2026-01-03",
+                "channel_id": 121,
+                "history": {"2026-01-03": [124]},
+                "message_id": 593,
+            }
+        )
         reload_result = await core._reload(packages)
         assert reload_result["loaded_packages"] == packages, reload_result
+        assert movies.session.closed and not movies.poll.is_running()
+        current = bot.get_cog("Movies")
+        assert current.poll.is_running()
+        assert await current.config.guild_from_id(42).history() == {"2026-01-03": [124]}
+        assert await current.config.guild_from_id(42).message_id() == 593
         assert memes.reddit is None and not memes.daily_post.is_running()
         memes = bot.get_cog("Memes")
         assert memes.reddit is not None
@@ -54,9 +73,25 @@ async def run():
         }
         assert all(
             bot.get_command(name)
-            for name in ("broke", "compare", "post", "memechannel", "memedelete", "memeapi")
+            for name in (
+                "broke",
+                "compare",
+                "post",
+                "memechannel",
+                "memedelete",
+                "memeapi",
+                "movies",
+                "movies search",
+                "movies setchannel",
+                "movies week",
+                "movies test",
+                "movies check",
+                "movies credits",
+                "movies status",
+            )
         )
         await core._unload(packages)
+        assert not bot.get_command("movies") and current.session.closed
         assert not bot.get_command("broke") and not bot.get_command("post")
 
 

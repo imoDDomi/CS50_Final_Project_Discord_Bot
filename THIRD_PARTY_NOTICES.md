@@ -2,11 +2,11 @@
 
 ## Code weitergeben
 
-Die eigenen Cogs **Expenses** und **Memes** stehen unter der [MIT-Lizenz](LICENSE.MD)
+Die eigenen Cogs **Expenses**, **Memes** und **Movies** stehen unter der [MIT-Lizenz](LICENSE.MD)
 (Copyright © 2024 Dominik Polo). Lege den vollständigen Lizenztext mit
 Urheberrechtshinweis auch dann bei, wenn du nur einen Cog oder wesentliche
 Teile davon weitergibst.
-Beide Cog-Verzeichnisse enthalten dafür eine eigene Kopie der Lizenz.
+Jedes Cog-Verzeichnis enthält dafür eine eigene Kopie der Lizenz.
 
 Die Cogs verwenden eine separat installierte Red-Instanz. Dieses Repository
 enthält weder Red noch Kopien der unten genannten Bibliotheken oder Schriftdateien.
@@ -66,6 +66,24 @@ Betreiber der konkreten Bot-Instanz.
   Nutze bis dahin fiktive Testdaten. Ein privater Kanal und die Zustimmung der
   Mitglieder ersetzen keine erforderliche Freigabe. Sammle keine Zahlungsdaten
   oder Belege.
+
+### Movies
+
+- Für den privaten, nichtkommerziellen Einsatz die [TMDB-Bedingungen zur
+  Quellenangabe](https://developer.themoviedb.org/docs/faq) beachten. Movies
+  verlinkt auf TMDB, verweist auf die Poster beim Bilddienst von TMDB und
+  nennt die Quellen im Bot unter `[p]movies credits`. Erhalte diese Hinweise
+  und die [Quellen in der Anleitung](docs/MOVIES.md#quellen-und-nutzung).
+- Die Plattformliste stammt von **JustWatch** über [TMDB Watch Providers](https://developer.themoviedb.org/reference/movie-watch-providers).
+  Die geforderte Nennung von JustWatch steht auf jeder Ergebnisseite.
+- IMDb-Bewertungen stammen aus der [OMDb API](https://www.omdbapi.com/).
+  OMDb nennt [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)
+  und beschränkt die Nutzung in seinen [Bedingungen](https://www.omdbapi.com/legal.htm).
+  Der Bot zeigt die Bewertung mit deutschem Dezimalkomma. Prüfe vor einem
+  öffentlichen oder kommerziellen Einsatz die Freigabe für deinen Bot.
+- Filmplakate, Logos, Filmdaten und verlinkte YouTube-Trailer sind von der
+  MIT-Lizenz des Quellcodes ausgenommen. Das Repository enthält keine dieser
+  Mediendateien.
 
 ### Reddit
 

@@ -1,9 +1,9 @@
 # Red-Cogs auf Unraid aktualisieren
 
 Ein Push auf `main` startet die [Tests](../.github/workflows/ci.yml) auf GitHub.
-Bei Erfolg kopiert [Deploy to Unraid](../.github/workflows/deploy.yml) die beiden
+Bei Erfolg kopiert [Deploy to Unraid](../.github/workflows/deploy.yml) die drei
 Pakete ins Appdata-Verzeichnis. Danach genügt in Discord `[p]reload expenses`.
-Wenn du beide Cogs nutzt, gib `[p]reload expenses memes` ein.
+Wenn du alle Cogs nutzt, gib `[p]reload expenses memes movies` ein.
 `[p]` steht für dein Red-Präfix.
 
 Die Einstellung **Nur lokale Actions** kann aktiv bleiben. Beide Workflows
@@ -93,7 +93,8 @@ Führe dann als Bot-Owner in Discord diese Befehle aus.
 [p]load expenses
 ```
 
-Starte `[p]compare` direkt im gewünschten Kanal. Lade Memes bei Bedarf
+Starte `[p]compare` direkt im gewünschten Kanal. Für [Movies](MOVIES.md)
+genügt bei vorhandener Pfadeinrichtung `[p]load movies`. Lade Memes bei Bedarf
 mit `[p]load memes`, sobald die [Voraussetzungen](../THIRD_PARTY_NOTICES.md)
 erfüllt sind. Nach späteren Updates genügt [reload](https://docs.discord.red/en/stable/cog_guides/core.html#reload).
 Red lädt dabei auch zuvor inaktive Cogs, nenne also nur die gewünschten Pakete.
@@ -101,7 +102,7 @@ Optional kannst du das [automatische Neuladen](AUTO_RELOAD.md) einrichten.
 
 ## Wiederherstellung und Fehlersuche
 
-Das Skript bereitet beide Pakete samt Metadaten und Lizenzhinweisen auf dem
+Das Skript bereitet alle drei Pakete samt Metadaten und Lizenzhinweisen auf dem
 Ziel-Dateisystem vor. Es verschiebt den bisherigen Stand nach `previous`
 und benennt den vorbereiteten Stand in `live` um. Während der beiden Schritte
 kann `live` kurz fehlen. Bei einem Fehler beim zweiten Umbenennen stellt das
@@ -126,5 +127,5 @@ Bibliotheken gehören nicht zum Code-Backup.
 | Job übersprungen | CI erfolgreich, Branch `main`, Repository kein Fork und Variable exakt `true`? Ein veralteter Lauf mit abweichender Commit-ID kopiert nichts. |
 | Job wartet | Ist der Runner online und hat er alle drei Labels? Sind Gruppen- und Richtlinienfreigaben korrekt? |
 | `Unmanaged` oder `Locally modified` | Sichere lokale Änderungen außerhalb von `live` und `previous`. Der Workflow bricht vor dem Überschreiben unbekannter oder geänderter Inhalte ab. Prüfe den Read-Only-Mount, damit Red keine `__pycache__`-Ordner anlegt. |
-| Red findet den Cog nicht | Prüfe beide Mounts und [Reds Suchpfade](https://docs.discord.red/en/stable/cog_guides/cog_manager_ui.html#paths). Der Container-Pfad muss auf den Elternordner beider Pakete zeigen. |
+| Red findet den Cog nicht | Prüfe beide Mounts und [Reds Suchpfade](https://docs.discord.red/en/stable/cog_guides/cog_manager_ui.html#paths). Der Container-Pfad muss auf den Elternordner der Pakete zeigen. |
 | `ModuleNotFoundError` | Prüfe die Abhängigkeiten des Cogs im Red-Container, insbesondere nach Änderungen der Requirements. |

@@ -17,7 +17,7 @@ def folders(tmp_path):
     repo, mount = tmp_path / "source", tmp_path / "mount"
     mount.mkdir()
     repo.mkdir()
-    for package in ("expenses", "memes"):
+    for package in ("expenses", "memes", "movies"):
         cog = repo / package
         cog.mkdir()
         (cog / "__init__.py").write_text("# setup")
@@ -40,6 +40,7 @@ def test_stages_only_code_metadata_and_notices(folders):
     assert {p.name for p in live.iterdir()} == {
         "expenses",
         "memes",
+        "movies",
         "LICENSE.MD",
         "THIRD_PARTY_NOTICES.md",
         ".revision",
@@ -55,7 +56,7 @@ def test_stages_only_code_metadata_and_notices(folders):
     assert (mount / "other-cog").is_dir()
 
 
-def test_red_loads_and_reloads_both_deployed_packages(tmp_path):
+def test_red_loads_and_reloads_all_deployed_packages(tmp_path):
     repo = Path(__file__).resolve().parents[1]
     deploy(repo, tmp_path, FIRST)
     # Isolate imports from the checkout and mirror Red's read-only mount.
@@ -76,19 +77,21 @@ def test_red_loads_and_reloads_both_deployed_packages(tmp_path):
     )
 
 
-def test_updates_both_packages_and_retains_one_previous_version(folders):
+def test_updates_packages_and_retains_one_previous_version(folders):
     repo, mount = folders
     obsolete = repo / "expenses" / "old.py"
     obsolete.touch()
     deploy(repo, mount, FIRST)
     obsolete.unlink()
     (repo / "memes" / "memes.py").write_text("# v2")
+    (repo / "movies" / "movies.py").write_text("# v2")
     deploy(repo, mount, SECOND)
     deploy(repo, mount, SECOND)
     assert not (mount / "live" / "expenses" / "old.py").exists()
     assert (mount / "previous" / "expenses" / "old.py").exists()
     assert (mount / "live" / "memes" / "memes.py").read_text() == "# v2"
     assert (mount / "previous" / "memes" / "memes.py").read_text() == "# v1"
+    assert (mount / "live" / "movies" / "movies.py").read_text() == "# v2"
     deploy(repo, mount, THIRD)
     assert (mount / "previous" / ".revision").read_text().strip() == SECOND
 

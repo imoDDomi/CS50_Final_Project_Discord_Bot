@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Publish the two local Red packages to a dedicated, mounted directory."""
+"""Publish the local Red packages to a dedicated, mounted directory."""
 
 import hashlib
 import json
@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-COGS = ("expenses", "memes")
+COGS = ("expenses", "memes", "movies")
 NOTICES = ("LICENSE.MD", "THIRD_PARTY_NOTICES.md")
 MANIFEST = ".red-cogs.json"
 

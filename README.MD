@@ -1,14 +1,27 @@
-# Spielausgaben und Memes für Red-DiscordBot
+# Spielausgaben, Filme und Memes für Red-DiscordBot
 
 [![Tests und Deployment](https://github.com/imoDDomi/CS50_Final_Project_Discord_Bot/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/imoDDomi/CS50_Final_Project_Discord_Bot/actions/workflows/deploy.yml)
 [![MIT](https://img.shields.io/badge/Lizenz-MIT-36b69a)](LICENSE.MD)
 
 **Expenses** vergleicht Spielausgaben aus dem jeweils aufgerufenen Discord-Textkanal.
 Ein Klick wechselt zwischen Übersicht, Spieltabelle und einzelnen Einträgen.
-**Memes** verlinkt auf Wunsch öffentliche Reddit-Beiträge. Beide Cogs lassen sich
-unabhängig voneinander laden.
+**Movies** meldet Digitalstarts in Deutschland und zeigt, wo die Filme laufen.
+**Memes** verlinkt auf Wunsch öffentliche Reddit-Beiträge. Alle drei Cogs lassen
+sich unabhängig voneinander laden.
 
-[Unraid einrichten](docs/DEPLOYMENT.md) · [Auto-Reload](docs/AUTO_RELOAD.md) · [Memes](docs/MEMES.md) · [Datenschutz](PRIVACY.md) · [Änderungen](CHANGELOG.md)
+[Unraid einrichten](docs/DEPLOYMENT.md) · [Auto-Reload](docs/AUTO_RELOAD.md) · [Movies](docs/MOVIES.md) · [Memes](docs/MEMES.md) · [Datenschutz](PRIVACY.md) · [Änderungen](CHANGELOG.md)
+
+## Movies in Discord
+
+`!movies` zeigt die heutigen Digitalstarts, `!movies week` die letzten sieben Tage.
+Mit `!movies search Dune` siehst du auch für ältere Filme die aktuellen deutschen
+Angebote. Die Karten gruppieren alle gemeldeten Plattformen nach Abo, kostenlosen
+und werbefinanzierten Angeboten, Leihe und Kauf. Dazu kommen Poster, Genre,
+Laufzeit, FSK, IMDb-Bewertung und Trailer, soweit verfügbar.
+
+Mit `!movies setchannel #bot` aktivierst du eine gemeinsame Tagesliste.
+Der Bot prüft stündlich, ergänzt neue Filme in derselben Nachricht und bleibt
+an Tagen ohne Treffer still. [Einrichtung, Beispiel und Quellen](docs/MOVIES.md)
 
 ## Expenses in Discord
 
@@ -149,9 +162,19 @@ aufgerufen wurde. Nach 30 Minuten versucht der Bot, die Nachricht zu löschen.
 Ein Neustart oder Discord-Fehler kann die Löschung verhindern. Mit
 **Nachrichten verwalten** entfernt er auch den erfolgreichen Befehlsaufruf.
 
-Nach weiteren Deployments genügt **`[p]reload expenses`**. Für beide Cogs
-lautet der Befehl `[p]reload expenses memes`. Optional übernimmt das ein
+Nach weiteren Deployments genügt **`[p]reload expenses`**. Für alle drei Cogs
+lautet der Befehl `[p]reload expenses memes movies`. Optional übernimmt das ein
 [lokales Unraid-Skript](docs/AUTO_RELOAD.md).
+
+### Movies ergänzen
+
+1. Lade `[p]load movies`. Für die getestete Red-Installation sind alle
+   benötigten Python-Bibliotheken bereits vorhanden.
+2. Sende als Bot-Owner `[p]set api tmdb` per Direktnachricht und trage im
+   Formular `token DEIN_LESETOKEN` ein. Für IMDb-Bewertungen richte mit
+   `[p]set api omdb` auch `api_key DEIN_SCHLÜSSEL` ein.
+3. Teste im Serverkanal mit `[p]movies test`. Automatische Beiträge sind
+   standardmäßig aus. [Anleitung und Schlüssel anfordern](docs/MOVIES.md)
 
 ### Memes ergänzen
 

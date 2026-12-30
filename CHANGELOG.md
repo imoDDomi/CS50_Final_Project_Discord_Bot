@@ -2,6 +2,16 @@
 
 ## Noch nicht veröffentlicht
 
+### Movies
+
+- Neuer [Movies-Cog](docs/MOVIES.md) mit deutschen Digitalstarts, Plattformen
+  nach Angebotsart, Postern, Genre, Laufzeit, FSK, Trailern und optionaler
+  IMDb-Bewertung über OMDb.
+- Tagesliste pro Server, stündliche Prüfung auf neue und verspätet gelistete
+  Angebote, Wochenansicht und Titelsuche. Tagesposts sind anfangs ausgeschaltet.
+- Deployment und optionaler Reload unterstützen `movies`. Die separat auf
+  Unraid abgelegte Kopie von `auto_reload.py` bei Bedarf aktualisieren.
+
 ### Umstieg von v0.2
 
 - Red lädt jetzt die Pakete `expenses` und `memes`. Alte Einzeldateien entladen

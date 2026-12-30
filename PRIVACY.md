@@ -1,6 +1,6 @@
 # Datenverarbeitung und Löschung
 
-Diese Übersicht beschreibt die beiden Cogs. Für eine konkrete Bot-Instanz
+Diese Übersicht beschreibt die drei Cogs. Für eine konkrete Bot-Instanz
 ergänzt der Betreiber vor der Freigabe seine Kontaktdaten, Hosting und
 Protokollierung, Aufbewahrung, Empfänger und die jeweiligen Rechtsgrundlagen.
 Veröffentliche die fertige Datenschutzerklärung im Developer Portal und
@@ -33,6 +33,26 @@ verlinke sie in der Bot-Hilfe. Beachte die [Plattformregeln](THIRD_PARTY_NOTICES
   die Moderation, verbliebene Nachrichten bei Bedarf zu entfernen.
   `[p]gamealias Kürzel -` entfernt die jeweilige Regel. Entferne alle Regeln
   vor der Außerbetriebnahme.
+
+## Movies
+
+Red speichert pro Server den Zielkanal, den Beginn der Erfassung, die
+Nachrichten-ID des letzten Tagesposts und die zuletzt gemeldeten Film-IDs.
+Erfolgreiche Prüfungen begrenzen die Historie auf sieben Kalendertage.
+`[p]movies setchannel off` entfernt diese Serverdaten. Befehle, Filmlisten und
+Poster-Vorschauen liegen bei Discord. Die Moderation kann sie dort löschen.
+
+Die Titelsuche übermittelt den eingegebenen Suchtext an TMDB. Verwende nur
+Filmtitel. Für die IMDb-Bewertung erhält OMDb die IMDb-Film-ID. Die Anfragen
+enthalten keine Discord-Namen, Kanal- oder Benutzer-IDs. Movies führt keinen
+Suchverlauf. Der Bot hält Filmlisten für wiederholte Abrufe und zum Blättern
+im Arbeitsspeicher. Bewertungen verwendet er bis zu 24 Stunden erneut.
+
+Red verwaltet die API-Schlüssel botweit. Andere installierte Cogs können sie
+lesen. Mit `[p]set api remove tmdb` bzw. `[p]set api remove omdb` kann der
+Bot-Owner den jeweiligen Dienst für alle Cogs entfernen. Der nächste Abruf
+verwendet die aktuelle Konfiguration. Weitere Hinweise in der
+[Movies-Anleitung](docs/MOVIES.md).
 
 ## Memes
 

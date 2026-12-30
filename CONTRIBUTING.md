@@ -2,7 +2,8 @@
 
 Nutze für Entwicklung und Tests eine eigene Python-3.11-Umgebung.
 Die Tests arbeiten mit fiktiven Daten und temporären Verzeichnissen.
-Sie benötigen weder Discord-Login noch Reddit-Zugang oder NAS.
+Sie benötigen weder Discord-Login noch API-Schlüssel oder NAS. Für Movies
+simuliert ein lokaler Testserver TMDB und OMDb mit fiktiven Filmdaten.
 
 ```bash
 python -m venv .venv
