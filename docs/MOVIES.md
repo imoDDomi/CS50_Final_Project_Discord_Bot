@@ -27,6 +27,26 @@ Anbieterseite des Films bei TMDB. Dort findest du die weiterführenden Links.
 Ein Anbieter mit identischen Leih- und Kaufmöglichkeiten erscheint einmal
 unter **Leihe & Kauf**. Eigene Zusatzabos bleiben separat erkennbar.
 
+## Alle Filme in einer Nachricht
+
+Für den Tagespost, die Wochenliste, die Vorschau und die Suche genügt
+Scrollen im Chat. Es gibt keine Blätterbuttons und keine ablaufende Ansicht.
+
+- Solange die Liste in die [Nachrichtengrenzen von Discord](https://docs.discord.com/developers/resources/message#embed-object-embed-limits)
+  passt, stehen bis zu zehn Filmkarten mit Postern untereinander.
+- Bei mehr Filmen oder langen Anbieterlisten fasst Movies die Einträge
+  platzsparend zusammen. Discord erlaubt für alle Karten eines Posts insgesamt
+  6.000 Zeichen. Auch die Links zählen mit.
+- Wird die Liste länger, zeigt der Bot eine kürzere Übersicht und hängt
+  `Filmliste.txt` an dieselbe Nachricht. Darin stehen alle Filme mit den
+  verfügbaren Details, Plattformen und Links. Wenn selbst die Titel allein
+  zu lang sind, enthält der Post die vollständige Liste nur als Datei.
+
+Fehlt **Dateien anhängen**, zeigt der Bot die Übersicht mit einem Hinweis
+auf die fehlende Berechtigung. Passt auch keine Titelübersicht in die Nachricht,
+meldet `[p]movies status` das Problem beim Tagespost. Die Filme bleiben
+für die nächste Prüfung ungemeldet.
+
 ## Einrichten
 
 `[p]` steht für dein Red-Präfix, zum Beispiel `!`. Nutzt du den
@@ -46,8 +66,9 @@ unverändert. Auf der getesteten Red-Installation ist kein zusätzliches
    **`[p]set api omdb`** ein zweites Formular. Gib dort `api_key DEIN_SCHLÜSSEL`
    ein. Bei fehlendem Zugang, einem Fehler oder noch fehlender Bewertung
    steht auf der Karte „IMDb –“.
-4. Erlaube dem Bot im Zielkanal **Kanal ansehen**, **Nachrichten senden** und
-   **Links einbetten**. Teste im Server mit `[p]movies test` oder
+4. Erlaube dem Bot im Zielkanal **Kanal ansehen**, **Nachrichten senden**,
+   **Links einbetten** und für lange Listen **Dateien anhängen**.
+   Teste im Server mit `[p]movies test` oder
    `[p]movies search Dune`. Der Bot übernimmt geänderte Schlüssel ab der
    nächsten Anfrage. Es ist kein Reload nötig.
 5. Mit **`[p]movies setchannel #bot`** aktivierst du die tägliche Nachricht.
@@ -64,7 +85,7 @@ ein. Ein GitHub-Secret oder ein Zugang für den Runner ist dafür unnötig.
 | `[p]movies` | Heutige Digitalstarts mit Anbietern |
 | `[p]movies week` | Letzte sieben Kalendertage einschließlich heute |
 | `[p]movies search Dune` | Bis zu fünf passende Filme, auch ältere Titel und Filme ohne gemeldeten Anbieter |
-| `[p]movies test` | Vorschau mit bis zu drei aktuellen Wochenstarts im Aufrufkanal |
+| `[p]movies test` | Vorschau der vollständigen Wochenliste im Aufrufkanal |
 | `[p]movies status` | Zielkanal, Zeitplan, API-Konfiguration und letzte Prüfung seit dem Laden |
 | `[p]movies credits` | Quellen und Lizenzhinweise |
 | `[p]movies setchannel #bot` | Kanal für den nächsten 15-Uhr-Termin einstellen |
@@ -87,10 +108,6 @@ abrufen. Sie erscheinen im Aufrufkanal und lassen den Tagespost unverändert.
 - Bei Treffern sendet der Bot eine gemeinsame Nachricht. Der Inhalt bleibt
   auf dem Stand dieser Prüfung. Ein weiterer Anbieter für einen bereits
   gemeldeten Film löst keine neue Meldung aus. Ohne Treffer bleibt der Kanal ruhig.
-- Pro Seite erscheinen bis zu drei Filmkarten. Personen mit Zugriff auf den
-  Kanalverlauf blättern gemeinsam. Die Buttons manueller Listen laufen nach
-  30 Minuten Inaktivität ab. Für aktuelle Daten erneut `[p]movies` oder
-  `[p]movies week` verwenden.
 - Hat die Moderation den Tagespost gelöscht, erstellt Movies am selben Tag
   keinen Ersatz. Ein Kanalwechsel oder eine Neueinrichtung nach `off` startet
   die Erfassung neu.

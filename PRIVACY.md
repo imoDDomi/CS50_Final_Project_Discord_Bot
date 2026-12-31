@@ -40,14 +40,16 @@ Red speichert pro Server den Zielkanal, den Beginn der Erfassung, die
 Nachrichten-ID des letzten Tagesposts sowie die Prüftage mit den jeweils
 gemeldeten Film-IDs. Bei jeder Prüfung begrenzt Movies diese Historie auf
 sieben Kalendertage. Auch ein Prüftag ohne Treffer verhindert einen zweiten Lauf.
-`[p]movies setchannel off` entfernt diese Serverdaten. Befehle, Filmlisten und
-Poster-Vorschauen liegen bei Discord. Die Moderation kann sie dort löschen.
+`[p]movies setchannel off` entfernt diese Serverdaten. Befehle, Filmlisten,
+Poster-Vorschauen und optionale Textanhänge liegen bei Discord. Die Moderation
+kann sie dort löschen.
 
 Die Titelsuche übermittelt den eingegebenen Suchtext an TMDB. Verwende nur
 Filmtitel. Für die IMDb-Bewertung erhält OMDb die IMDb-Film-ID. Die Anfragen
 enthalten keine Discord-Namen, Kanal- oder Benutzer-IDs. Movies führt keinen
-Suchverlauf. Der Bot hält Filmlisten für wiederholte Abrufe und zum Blättern
-im Arbeitsspeicher. Bewertungen verwendet er bis zu 24 Stunden erneut.
+Suchverlauf. Der Bot hält Filmlisten für wiederholte Abrufe im Arbeitsspeicher
+und erstellt Textanhänge dort direkt für den Versand. Bewertungen verwendet er
+bis zu 24 Stunden erneut.
 
 Red verwaltet die API-Schlüssel botweit. Andere installierte Cogs können sie
 lesen. Mit `[p]set api remove tmdb` bzw. `[p]set api remove omdb` kann der

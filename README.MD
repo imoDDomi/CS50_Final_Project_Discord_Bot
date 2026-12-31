@@ -19,6 +19,11 @@ Angebote. Die Karten gruppieren alle gemeldeten Plattformen nach Abo, kostenlose
 und werbefinanzierten Angeboten, Leihe und Kauf. Dazu kommen Poster, Genre,
 Laufzeit, FSK, IMDb-Bewertung und Trailer, soweit verfügbar.
 
+Die Filme stehen untereinander in einer Nachricht. Lange Listen wechseln
+automatisch in eine kompakte Ansicht. Für besonders viele Treffer kann der
+Bot die vollständige `Filmliste.txt` im selben Post anhängen. Erlaube ihm
+dafür **Dateien anhängen**.
+
 Mit `!movies setchannel #bot` aktivierst du die Tagesliste. Der Bot prüft
 **täglich um 15:00 Uhr Berliner Zeit** und sendet bei neuen Filmen eine
 Nachricht. Ohne Treffer bleibt der Kanal ruhig.

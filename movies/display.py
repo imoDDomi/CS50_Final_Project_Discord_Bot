@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
-"""Compact film cards. A page is one Discord message, including the daily edition."""
+"""One scrollable Discord message for a release list or a search."""
 
-from contextlib import suppress
+from collections.abc import Iterable
+from io import BytesIO
+from typing import Literal
 
 import discord
 
@@ -13,12 +15,20 @@ TMDB_LOGO = (
     "57ed4b3b0450fd5e9a0c20f34e814b82adaa1085c79bdde2f00ca8787b63d2c4.png"
 )
 CREDIT = "Filmdaten von TMDB  •  Anbieter von JustWatch  •  IMDb über OMDb"
+COLOUR = 0x22BBAD
+MAX_EMBEDS = 10
+MAX_DESCRIPTION = 4096
+MAX_EMBED_TEXT = 6000
+
+
+class AttachmentRequired(Exception):
+    """Even a title-only list exceeds Discord’s message limits."""
 
 
 def credits() -> discord.Embed:
     embed = discord.Embed(
         title="Über Movies",
-        colour=0x22BBAD,
+        colour=COLOUR,
         description=(
             "[TMDB](https://www.themoviedb.org/) liefert Filmdaten, Poster und Trailerlinks.\n"
             "This product uses the TMDB API but is not endorsed or certified by TMDB.\n\n"
@@ -31,129 +41,170 @@ def credits() -> discord.Embed:
     return embed.set_thumbnail(url=TMDB_LOGO)
 
 
-def _text(value: str, limit: int) -> str:
-    value = " ".join(value.split())
-    escaped = discord.utils.escape_markdown(discord.utils.escape_mentions(value))
-    return escaped if len(escaped) <= limit else escaped[: limit - 1] + "…"
+def _text(value: str) -> str:
+    return discord.utils.escape_markdown(discord.utils.escape_mentions(" ".join(value.split())))
 
 
-def _cards(movie: Movie):
-    title = _text(movie.title, 220)
-    if movie.year.isdigit():
-        title += f" ({movie.year})"
-    tmdb = f"https://www.themoviedb.org/movie/{movie.id}"
+def _size(text: str) -> int:
+    # Count two units for emoji outside the basic multilingual plane.
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _title(movie: Movie) -> str:
+    title = " ".join(movie.title.split())
+    return f"{title} ({movie.year})" if movie.year.isdigit() else title
+
+
+def _facts(movie: Movie, *, linked: bool, compact: bool) -> str:
     stars = f"IMDb {movie.rating.replace('.', ',')}/10" if movie.rating else "IMDb –"
-    if movie.imdb_id:
+    if linked and movie.imdb_id:
         stars = f"[{stars}](https://www.imdb.com/title/{movie.imdb_id}/)"
     facts = ["⭐ " + stars]
     if movie.runtime:
         hours, minutes = divmod(movie.runtime, 60)
-        facts.append(f"{hours} Std. {minutes:02} Min." if hours else f"{minutes} Min.")
+        if compact or not hours:
+            facts.append(f"{movie.runtime} Min.")
+        else:
+            facts.append(f"{hours} Std. {minutes:02} Min.")
     if movie.fsk:
         facts.append(f"FSK {movie.fsk}")
-    lines = ["  ·  ".join(facts)]
-    if movie.genres:
-        lines.append(_text(" · ".join(movie.genres), 180))
-    if movie.digital:
-        lines.append(f"Digitalstart in Deutschland am {movie.digital:%d.%m.%Y}")
+    return " · ".join(facts)
 
+
+def _offers(movie: Movie, *, plain=False) -> str:
+    if not movie.platforms:
+        return "Für Deutschland ist aktuell kein Anbieter gelistet."
+    lines = []
+    for label, names in movie.platforms:
+        providers = " · ".join(names)
+        lines.append(f"{label}  {providers}" if plain else f"**{label}**  {_text(providers)}")
+    return "\n".join(lines)
+
+
+def _links(movie: Movie) -> list[tuple[str, str]]:
     links = []
     if movie.trailer:
         lang, key = movie.trailer
-        links.append(f"[▶ Trailer {lang}](https://www.youtube.com/watch?v={key})")
-    links.append(f"[Angebote ansehen]({tmdb}/watch?locale=DE)")
-    offers = []
-    for label, names in movie.platforms:
-        heading = f"**{label}**  "
-        part = ""
-        for name in names:
-            name = _text(name, 120)
-            if len(part) + len(name) > 800:
-                offers.append(heading + part)
-                part = ""
-            part += (" · " if part else "") + name
-        offers.append(heading + part)
-    if not offers:
-        offers.append("Für Deutschland ist aktuell kein Anbieter gelistet.")
+        links.append((f"▶ Trailer {lang}", f"https://youtu.be/{key}"))
+    links.append(("Angebote", f"https://www.themoviedb.org/movie/{movie.id}/watch?locale=DE"))
+    return links
 
-    # Keep every service visible, even for unusually long catalogues.
-    while offers:
-        body = [*lines, ""]
-        while offers and len("\n".join(body)) + len(offers[0]) < 3600:
-            body.append(offers.pop(0))
-        body.extend(("", "  ·  ".join(links)))
-        embed = discord.Embed(title=title, url=tmdb, colour=0x22BBAD, description="\n".join(body))
+
+def _body(movie: Movie, *, compact=False, links: Literal["all", "trailer", "none"] = "all") -> str:
+    lines = [_facts(movie, linked=links == "all", compact=compact)]
+    if movie.genres:
+        lines.append(_text(" · ".join(movie.genres)))
+    if compact:
+        title = f"**{_text(_title(movie))}**"
+        if movie.digital:
+            title += f" · {movie.digital:%d.%m.%Y}"
+        lines = [title, " · ".join(lines)]
+    elif movie.digital:
+        lines.append(f"Digitalstart in Deutschland am {movie.digital:%d.%m.%Y}")
+    lines.append(_offers(movie))
+    if links == "all":
+        lines.append(" · ".join(f"[{label}]({url})" for label, url in _links(movie)))
+    elif links == "trailer" and movie.trailer:
+        label, url = _links(movie)[0]
+        lines[0] += f" · [{label}]({url})"
+    return "\n".join(lines)
+
+
+def _cards(movies: tuple[Movie, ...]) -> list[discord.Embed]:
+    # Discord only displays the first embed for each URL.
+    if len(movies) > MAX_EMBEDS or len({m.id for m in movies}) != len(movies):
+        return []
+    cards = []
+    remaining = MAX_EMBED_TEXT - _size(CREDIT)
+    for movie in movies:
+        title, body = _text(_title(movie)), _body(movie)
+        remaining -= _size(title) + _size(body)
+        if _size(title) > 256 or _size(body) > MAX_DESCRIPTION or remaining < 0:
+            return []
+        embed = discord.Embed(
+            title=title,
+            description=body,
+            colour=COLOUR,
+            url=f"https://www.themoviedb.org/movie/{movie.id}",
+        )
         if movie.poster:
             embed.set_thumbnail(url="https://image.tmdb.org/t/p/w185" + movie.poster)
-        yield embed
+        cards.append(embed)
+    return cards
 
 
-def pages(movies: tuple[Movie, ...]) -> list[list[discord.Embed]]:
-    result = []
-    page = []
-    for movie in movies:
-        for index, card in enumerate(_cards(movie)):
-            # Discord counts the combined text of all embeds towards its 6,000 limit.
-            if page and (index or len(page) == 3 or sum(map(len, page)) + len(card) > 5800):
-                result.append(page)
-                page = []
-            page.append(card)
-    if page:
-        result.append(page)
-    for page in result:
-        page[-1].set_footer(text=CREDIT)
-    return result
+def _grouped(entries: Iterable[str], separator="\n\n") -> list[discord.Embed]:
+    """Keep film entries intact. An empty result asks for a denser format."""
+    embeds = []
+    remaining = MAX_EMBED_TEXT - _size(CREDIT)
+    block = []
+    length = 0
+    for entry in entries:
+        size = _size(entry)
+        if size > MAX_DESCRIPTION:
+            return []
+        if block and length + len(separator) + size > MAX_DESCRIPTION:
+            embeds.append(discord.Embed(description=separator.join(block), colour=COLOUR))
+            block = []
+            length = 0
+        cost = size + (len(separator) if block else 0)
+        remaining -= cost
+        if remaining < 0:
+            return []
+        block.append(entry)
+        length += cost
+    if block:
+        embeds.append(discord.Embed(description=separator.join(block), colour=COLOUR))
+    return embeds
 
 
-class FilmList(discord.ui.View):
-    def __init__(self, heading: str, movies: tuple[Movie, ...], *, daily=False):
-        super().__init__(timeout=86400 if daily else 1800)
-        self.heading = heading
-        self.movies = movies
-        self.pages = pages(movies)
-        self.index = 0
-        self.message = None
+def _full_list(heading: str, movies: tuple[Movie, ...]) -> discord.File:
+    sections = [
+        heading + " · Deutschland",
+        CREDIT,
+        "OMDb · https://www.omdbapi.com/ · CC BY-NC 4.0 · https://creativecommons.org/licenses/by-nc/4.0/",
+    ]
+    for number, movie in enumerate(movies, 1):
+        lines = [f"{number}. {_title(movie)}", _facts(movie, linked=False, compact=True)]
+        if movie.digital:
+            lines.append(f"Digitalstart am {movie.digital:%d.%m.%Y}")
+        if movie.genres:
+            lines.append(", ".join(movie.genres))
+        lines.append(_offers(movie, plain=True))
+        if movie.imdb_id:
+            lines.append(f"IMDb  https://www.imdb.com/title/{movie.imdb_id}/")
+        lines.extend(f"{label}  {url}" for label, url in _links(movie))
+        sections.append("\n".join(lines))
+    return discord.File(BytesIO("\n\n".join(sections).encode("utf-8")), filename="Filmliste.txt")
 
-    def payload(self):
-        count = len(self.movies)
-        summary = f"{count} Film" if count == 1 else f"{count} Filme"
-        multiple = len(self.pages) > 1
-        self.previous.disabled = self.index == 0
-        self.next.disabled = self.index == len(self.pages) - 1
-        if multiple:
-            summary += f"  ·  Seite {self.index + 1}/{len(self.pages)}"
-        return {
-            "content": f"## 🎬 {self.heading}\nDeutschland  ·  {summary}",
-            "embeds": self.pages[self.index],
-            "view": self if multiple else None,
-            "allowed_mentions": NO_PINGS,
-        }
 
-    async def interaction_check(self, interaction):
-        perms = interaction.permissions
-        if not (perms.view_channel and perms.read_message_history):
-            await interaction.response.send_message(
-                "Zum Blättern brauchst du Zugriff auf den Nachrichtenverlauf.", ephemeral=True
-            )
-            return False
-        return not self.is_finished()
-
-    async def on_timeout(self):
-        if self.message:
-            with suppress(discord.HTTPException):
-                await self.message.edit(view=None)
-
-    async def _change(self, interaction, delta):
-        if not 0 <= self.index + delta < len(self.pages):
-            await interaction.response.defer()
-            return
-        self.index += delta
-        await interaction.response.edit_message(**self.payload())
-
-    @discord.ui.button(label="Zurück", emoji="◀")
-    async def previous(self, interaction, button):
-        await self._change(interaction, -1)
-
-    @discord.ui.button(label="Weiter", emoji="▶", style=discord.ButtonStyle.primary)
-    async def next(self, interaction, button):
-        await self._change(interaction, 1)
+def film_list(heading: str, movies: tuple[Movie, ...], *, attach_files: bool) -> dict:
+    """Build one post, reducing detail before ever dropping a film from the overview."""
+    count = len(movies)
+    summary = "1 Film" if count == 1 else f"{count} Filme"
+    payload = {
+        "content": f"## 🎬 {heading}\nDeutschland  ·  {summary}",
+        "allowed_mentions": NO_PINGS,
+    }
+    embeds = _cards(movies) or _grouped(_body(m, compact=True) for m in movies)
+    if not embeds:
+        embeds = (
+            _grouped(_body(m, compact=True, links="trailer") for m in movies)
+            or _grouped(_body(m, compact=True, links="none") for m in movies)
+            or _grouped(f"**{_text(_title(m))}**\n{_offers(m)}" for m in movies)
+            or _grouped((_text(_title(m)) for m in movies), separator="\n")
+            or _grouped((_text(m.title) for m in movies), separator="\n")
+        )
+        if attach_files:
+            payload["file"] = _full_list(heading, movies)
+            payload["content"] += "\nAlle Filme mit Details und Links stehen in der Filmliste.txt."
+        elif embeds:
+            payload["content"] += "\nFür alle Details brauche ich „Dateien anhängen“."
+        else:
+            raise AttachmentRequired("Für diese Filmliste brauche ich „Dateien anhängen“.")
+    if embeds:
+        embeds[-1].set_footer(text=CREDIT)
+        payload["embeds"] = embeds
+    else:
+        payload["content"] += f"\n{CREDIT}"
+    return payload

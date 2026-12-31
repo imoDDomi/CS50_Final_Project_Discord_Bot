@@ -7,6 +7,9 @@
 - Neuer [Movies-Cog](docs/MOVIES.md) mit deutschen Digitalstarts, Plattformen
   nach Angebotsart, Postern, Genre, Laufzeit, FSK, Trailern und optionaler
   IMDb-Bewertung über OMDb.
+- Filmlisten erscheinen in einer Nachricht ohne Blätterbuttons. Lange Listen
+  wechseln in eine kompakte Ansicht. Bei Bedarf enthält der Post die vollständige
+  `Filmliste.txt`. `[p]movies test` zeigt die ganze Wochenliste als Vorschau.
 - Movies prüft täglich um 15:00 Uhr Berliner Zeit und veröffentlicht bei
   Treffern einmalig die Tagesliste. Einrichtung und Reload lösen keine
   Prüfung aus. `[p]movies check` zeigt jetzt nur den Status an.

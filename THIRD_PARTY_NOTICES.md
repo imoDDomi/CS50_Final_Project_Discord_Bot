@@ -75,7 +75,7 @@ Betreiber der konkreten Bot-Instanz.
   nennt die Quellen im Bot unter `[p]movies credits`. Erhalte diese Hinweise
   und die [Quellen in der Anleitung](docs/MOVIES.md#quellen-und-nutzung).
 - Die Plattformliste stammt von **JustWatch** über [TMDB Watch Providers](https://developer.themoviedb.org/reference/movie-watch-providers).
-  Die geforderte Nennung von JustWatch steht auf jeder Ergebnisseite.
+  Die geforderte Nennung von JustWatch steht in der Filmliste und im optionalen Textanhang.
 - IMDb-Bewertungen stammen aus der [OMDb API](https://www.omdbapi.com/).
   OMDb nennt [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)
   und beschränkt die Nutzung in seinen [Bedingungen](https://www.omdbapi.com/legal.htm).

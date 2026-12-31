@@ -13,7 +13,7 @@ from discord.ext import tasks
 from redbot.core import Config, commands
 
 from .catalog import Catalog, CatalogError, Keys
-from .display import NO_PINGS, FilmList, credits
+from .display import NO_PINGS, AttachmentRequired, credits, film_list
 
 BERLIN = ZoneInfo("Europe/Berlin")
 CHECK_TIME = time(15, tzinfo=BERLIN)
@@ -42,7 +42,6 @@ class Movies(commands.Cog):
         self.config = Config.get_conf(self, identifier=816629615673486, force_registration=True)
         self.config.register_guild(channel_id=None, started=None, history={}, message_id=None)
         self._catalog = None
-        self._active = {}
         self._status = {}
         self._publish = asyncio.Lock()
 
@@ -56,8 +55,6 @@ class Movies(commands.Cog):
         if task:
             with suppress(asyncio.CancelledError):
                 await task
-        for view in self._active.values():
-            view.stop()
         await self.session.close()
 
     async def red_get_data_for_user(self, *, user_id: int):
@@ -104,7 +101,6 @@ class Movies(commands.Cog):
         previous = frozenset(mid for ids in history.values() for mid in ids)
         edition = await catalog.releases(first, day, force=True, exclude=previous)
         if not edition:
-            self._active.pop(guild.id, None)
             return "Keine neuen Digitalstarts mit Anbietern gefunden."
 
         async with self._publish:
@@ -119,18 +115,21 @@ class Movies(commands.Cog):
                 or await self.bot.cog_disabled_in_guild(self, guild)
             ):
                 return "Tagespost wegen geänderter Einstellungen oder Tageswechsel übersprungen."
-            view = FilmList(f"Neu digital · {day:%d.%m.%Y}", edition, daily=True)
-            view.message = await channel.send(**view.payload())
-            self._active[guild.id] = view
+            payload = film_list(
+                f"Neu digital · {day:%d.%m.%Y}",
+                edition,
+                attach_files=channel.permissions_for(guild.me).attach_files,
+            )
+            message = await channel.send(**payload)
             history[key] = sorted({m.id for m in edition})
-            await config.set(dict(state, history=history, message_id=view.message.id))
+            await config.set(dict(state, history=history, message_id=message.id))
             return "Tagespost gesendet."
 
     async def _check(self, guild):
         try:
             async with asyncio.timeout(180):
                 result = await self._daily(guild)
-        except CatalogError as exc:
+        except (CatalogError, AttachmentRequired) as exc:
             result = str(exc)
         except discord.HTTPException:
             result = "Discord konnte den Tagespost nicht speichern. Bitte die Kanalrechte prüfen."
@@ -159,7 +158,8 @@ class Movies(commands.Cog):
         await self.bot.wait_until_red_ready()
 
     async def _show(self, ctx, *, days=1, query=None, preview=False):
-        if not ctx.channel.permissions_for(ctx.me).embed_links:
+        permissions = ctx.channel.permissions_for(ctx.me)
+        if not permissions.embed_links:
             await ctx.send("Für die Filmliste brauche ich „Links einbetten“.")
             return
         try:
@@ -177,7 +177,6 @@ class Movies(commands.Cog):
                         title = f"Digitalstarts · {first:%d.%m.} – {day:%d.%m.%Y}"
                     if preview:
                         title = "Vorschau · letzte Digitalstarts"
-                        films = films[:3]
         except CatalogError as exc:
             await ctx.send(str(exc))
             return
@@ -193,8 +192,12 @@ class Movies(commands.Cog):
                 else "Keine Digitalstarts mit Anbietern in diesem Zeitraum."
             )
             return
-        view = FilmList(title, films)
-        view.message = await ctx.send(**view.payload())
+        try:
+            payload = film_list(title, films, attach_files=permissions.attach_files)
+        except AttachmentRequired as exc:
+            await ctx.send(str(exc))
+            return
+        await ctx.send(**payload)
 
     @commands.group(invoke_without_command=True)
     @commands.guild_only()
@@ -212,7 +215,7 @@ class Movies(commands.Cog):
     @movies.command(name="test")
     @commands.cooldown(1, 15, commands.BucketType.user)
     async def movies_test(self, ctx):
-        """Zeigt bis zu drei echte Wochenstarts als Vorschau ohne Tagespost."""
+        """Zeigt die vollständige Wochenliste als Vorschau ohne Tagespost."""
         await self._show(ctx, days=7, preview=True)
 
     @movies.command(name="search")
@@ -278,10 +281,6 @@ class Movies(commands.Cog):
                 return
         async with self._publish:
             if channel == "off" or await config.channel_id() != channel.id:
-                if active := self._active.pop(ctx.guild.id, None):
-                    active.stop()
-                    if len(active.pages) > 1:
-                        await active.on_timeout()
                 self._status.pop(ctx.guild.id, None)
                 if channel == "off":
                     await config.clear()

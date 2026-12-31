@@ -15,11 +15,46 @@ from aiohttp.test_utils import TestServer
 
 from movies import catalog, movies
 from movies.catalog import Catalog, CatalogError, Keys, Movie, parse_movie, trailer
-from movies.display import FilmList, credits, pages
+from movies.display import credits, film_list
 
 DAY = date(2026, 12, 31)
 MOVIE = Movie(42, "Sternenwind", "2026", DAY, (("Abo", ("Filmclub",)),))
 VIDEO = {"site": "YouTube", "type": "Trailer", "key": "abcd1234XYZ", "iso_639_1": "de"}
+
+
+def films(count):
+    return tuple(
+        replace(
+            MOVIE,
+            id=i,
+            title=f"Sternenwind {i:03}",
+            runtime=123,
+            genres=("Drama", "Abenteuer"),
+            fsk="12",
+            poster="/film.jpg",
+            imdb_id=f"tt{i:07}",
+            rating="7.5",
+            trailer=("DE", VIDEO["key"]),
+        )
+        for i in range(1, count + 1)
+    )
+
+
+def assert_one_post(payload):
+    assert not payload.get("view") and "Seite" not in payload["content"]
+    assert payload["allowed_mentions"].to_dict() == {"parse": []}
+    embeds = payload.get("embeds", [])
+    assert len(embeds) <= 10
+    urls = [e.url for e in embeds if e.url]
+    assert len(urls) == len(set(urls))
+    texts = []
+    for embed in embeds:
+        assert len((embed.title or "").encode("utf-16-le")) // 2 <= 256
+        assert len(embed.description.encode("utf-16-le")) // 2 <= 4096
+        texts.extend((embed.title or "", embed.description, embed.footer.text or ""))
+    assert len("".join(texts).encode("utf-16-le")) // 2 <= 6000
+    assert len(payload["content"]) <= 2000
+    return "\n".join(texts)
 
 
 def details(mid=42):
@@ -76,7 +111,7 @@ def test_german_catalogue_with_all_access_types_without_price_or_language_filter
         ("Kauf", ("Kaufhaus",)),
         ("Leihe & Kauf", ("Shop",)),
     )
-    ((card,),) = pages((replace(movie, rating="7.5"),))
+    (card,) = film_list("Test", (replace(movie, rating="7.5"),), attach_files=False)["embeds"]
     assert card.thumbnail.url == "https://image.tmdb.org/t/p/w185/film.jpg"
     for value in (
         "Filmclub",
@@ -111,7 +146,7 @@ def test_trailers_prefer_german_and_official_and_reject_untrusted_links():
         is None
     )
     data = dict(details(), imdb_id="tt0000000/a", poster_path="https://invalid/", title="@everyone")
-    ((card,),) = pages((parse_movie(data),))
+    (card,) = film_list("Test", (parse_movie(data),), attach_files=False)["embeds"]
     assert not card.thumbnail.url and "imdb.com" not in card.description
     assert "@everyone" not in card.title
 
@@ -119,12 +154,9 @@ def test_trailers_prefer_german_and_official_and_reject_untrusted_links():
 def test_provider_lists_fit_discord_limits_and_keep_all_entries():
     services = tuple(f"anbieter-{index:04}-" + "X" * 90 for index in range(90))
     movie = replace(MOVIE, platforms=(("Abo", services),), title="X" * 400)
-    cards = pages((movie,))
-    assert len(cards) > 1
-    for page in cards:
-        assert sum(map(len, page)) <= 6000
-        assert all(len(e.description) <= 4096 and len(e.title) <= 256 for e in page)
-    text = " ".join(e.description for page in cards for e in page)
+    payload = film_list("Test", (movie,), attach_files=True)
+    assert movie.title in assert_one_post(payload)
+    text = payload["file"].fp.read().decode("utf-8")
     assert all(name in text for name in services)
 
 
@@ -207,7 +239,7 @@ async def test_search_shows_unknown_availability_and_handles_omdb_outage():
     result = await api.search("Sternenwind")
     (movie,) = result
     assert movie.title == "Sternenwind" and not movie.rating and not movie.platforms
-    assert "kein Anbieter" in pages(result)[0][0].description
+    assert "kein Anbieter" in film_list("Test", result, attach_files=False)["embeds"][0].description
     assert api.omdb_failed
     assert await api._rating("tt1234567") == ""
     assert api._get.await_count == 3
@@ -235,20 +267,70 @@ async def test_partial_details_retry_only_missing_providers_and_no_omdb_key_need
     assert api._get.await_count == 3
 
 
-async def test_pages_are_shared_without_more_requests():
-    view = FilmList("Digitalstarts", tuple(replace(MOVIE, id=i) for i in range(7)))
-    assert len(view.pages) == 3 and view.payload()["view"] is view
-    user = Mock(response=AsyncMock(), permissions=discord.Permissions.none())
-    assert not await view.interaction_check(user)
-    user.response.send_message.assert_awaited_once()
-    user.permissions = discord.Permissions.all()
-    assert await view.interaction_check(user)
-    await view.next.callback(user)
-    assert "Seite 2/3" in user.response.edit_message.await_args.kwargs["content"]
-    await view.previous.callback(user)
-    assert view.index == 0 and view.previous.disabled and not view.next.disabled
-    assert view.payload()["allowed_mentions"].to_dict() == {"parse": []}
-    view.stop()
+@pytest.mark.parametrize("count", [1, 4, 7, 10, 11, 20])
+def test_one_post_keeps_all_titles_links_and_offers_without_buttons(count):
+    movies = films(count)
+    payload = film_list("Digitalstarts", movies, attach_files=False)
+    text = assert_one_post(payload)
+    assert "file" not in payload
+    assert "JustWatch" in text
+    assert text.count("Filmclub") == text.count("IMDb 7,5/10") == text.count("Trailer DE") == count
+    assert text.count("Drama") == text.count("FSK 12") == text.count("31.12.2026") == count
+    for m in movies:
+        assert text.count(m.title) == 1
+        assert f"/movie/{m.id}/watch?locale=DE" in text and m.imdb_id in text
+    if count <= 10:
+        assert len(payload["embeds"]) == count
+        assert all(e.thumbnail.url for e in payload["embeds"])
+
+
+def test_long_week_keeps_a_chat_overview_and_one_complete_attachment():
+    movies = films(100)
+    payload = film_list("Wochenliste", movies, attach_files=True)
+    text = assert_one_post(payload)
+    assert "100 Filme" in payload["content"]
+    assert payload["file"].filename == "Filmliste.txt"
+    full = payload["file"].fp.read().decode("utf-8")
+    assert "JustWatch" in full and "OMDb" in full and "TMDB" in full
+    for movie in movies:
+        assert text.count(movie.title) == full.count(movie.title) == 1
+        assert movie.imdb_id in full and f"/movie/{movie.id}/watch?locale=DE" in full
+    for token in ("Filmclub", "IMDb 7,5/10", "123 Min.", "Drama", "Trailer DE", VIDEO["key"]):
+        assert full.count(token) == len(movies)
+
+
+def test_long_list_without_file_permission_still_shows_all_titles():
+    movies = films(100)
+    payload = film_list("Test", movies, attach_files=False)
+    assert "file" not in payload and "Dateien anhängen" in payload["content"]
+    text = assert_one_post(payload)
+    assert all(m.title in text for m in movies)
+
+
+def test_compact_list_prioritizes_clickable_trailers_when_full_links_do_not_fit():
+    movies = films(30)
+    payload = film_list("Test", movies, attach_files=True)
+    text = assert_one_post(payload)
+    assert text.count("▶ Trailer DE") == len(movies)
+    assert text.count("Filmclub") == text.count("IMDb 7,5/10") == len(movies)
+    assert all(m.title in text for m in movies)
+    assert "file" in payload
+
+
+def test_even_an_oversized_title_index_is_delivered_as_one_file():
+    movies = films(450)
+    payload = film_list("Test", movies, attach_files=True)
+    assert_one_post(payload)
+    assert "JustWatch" in payload["content"]
+    text = payload["file"].fp.read().decode("utf-8")
+    assert text.count("Sternenwind") == len(movies) and movies[-1].title in text
+
+
+def test_unusual_titles_and_duplicate_urls_switch_to_grouped_text():
+    first = replace(MOVIE, title="🎬" * 150)
+    second = replace(MOVIE, title="Ein anderer Titel")
+    text = assert_one_post(film_list("Test", (first, second), attach_files=False))
+    assert first.title in text and second.title in text
 
 
 @pytest.fixture
@@ -304,8 +386,7 @@ async def test_single_daily_fetch_and_post_even_on_concurrent_runs_or_reload(bot
     assert s.state["history"] == {DAY.isoformat(): [42]}
     assert s.state["message_id"] == 876
     s.channel.send.assert_awaited_once()
-    assert s.channel.send.await_args.kwargs["view"] is None
-    s.cog._active.clear()
+    assert_one_post(s.channel.send.await_args.kwargs)
     s.api.releases.return_value = (replace(MOVIE, platforms=(("Abo", ("Filmclub", "Filmplus")),)),)
     await activate(s)
     await s.cog.movies_check.callback(s.cog, s.ctx)
@@ -371,10 +452,44 @@ async def test_manual_search_and_preview_stay_in_invoking_channel(bot_setup):
     s.api.search = AsyncMock(return_value=(MOVIE,))
     await s.cog.movies_search.callback(s.cog, s.ctx, title="Sternenwind")
     assert s.ctx.send.await_args.kwargs["embeds"][0].title.startswith("Sternenwind")
+    s.api.releases.return_value = films(12)
     await s.cog.movies_test.callback(s.cog, s.ctx)
     assert "Vorschau" in s.ctx.send.await_args.kwargs["content"]
+    assert "Sternenwind 012" in assert_one_post(s.ctx.send.await_args.kwargs)
     s.channel.send.assert_not_awaited()
     assert s.state["message_id"] is None
+
+
+async def test_daily_and_week_deliver_all_movies_in_one_message_each(bot_setup):
+    s = bot_setup
+    s.api.releases.return_value = films(80)
+    await activate(s)
+    await s.cog._daily(s.ctx.guild)
+    s.channel.send.assert_awaited_once()
+    daily = s.channel.send.await_args.kwargs
+    assert "Sternenwind 080" in assert_one_post(daily)
+    assert s.state["history"][DAY.isoformat()] == list(range(1, 81))
+    s.ctx.send.reset_mock()
+    await s.cog.movies_week.callback(s.cog, s.ctx)
+    s.ctx.send.assert_awaited_once()
+    week = s.ctx.send.await_args.kwargs
+    assert "Sternenwind 080" in assert_one_post(week)
+    assert week["file"] is not daily["file"]
+    s.channel.send.assert_awaited_once()
+
+
+async def test_missing_attachment_permission_never_marks_unshown_movies_as_announced(bot_setup):
+    s = bot_setup
+    perms = discord.Permissions.all()
+    perms.attach_files = False
+    s.channel.permissions_for.return_value = perms
+    s.api.releases.return_value = films(450)
+    await activate(s)
+    assert "Dateien anhängen" in await s.cog._check(s.ctx.guild)
+    s.channel.send.assert_not_awaited()
+    assert s.state["history"][DAY.isoformat()] == []
+    await s.cog.movies_week.callback(s.cog, s.ctx)
+    assert "Dateien anhängen" in s.ctx.send.await_args.args[0]
 
 
 async def test_berlin_scheduler_skips_inactive_servers_and_waits_until_tomorrow_on_failure(
