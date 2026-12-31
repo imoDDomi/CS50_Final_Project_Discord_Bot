@@ -37,8 +37,9 @@ verlinke sie in der Bot-Hilfe. Beachte die [Plattformregeln](THIRD_PARTY_NOTICES
 ## Movies
 
 Red speichert pro Server den Zielkanal, den Beginn der Erfassung, die
-Nachrichten-ID des letzten Tagesposts und die zuletzt gemeldeten Film-IDs.
-Erfolgreiche Prüfungen begrenzen die Historie auf sieben Kalendertage.
+Nachrichten-ID des letzten Tagesposts sowie die Prüftage mit den jeweils
+gemeldeten Film-IDs. Bei jeder Prüfung begrenzt Movies diese Historie auf
+sieben Kalendertage. Auch ein Prüftag ohne Treffer verhindert einen zweiten Lauf.
 `[p]movies setchannel off` entfernt diese Serverdaten. Befehle, Filmlisten und
 Poster-Vorschauen liegen bei Discord. Die Moderation kann sie dort löschen.
 

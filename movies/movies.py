@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from contextlib import suppress
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -16,6 +16,7 @@ from .catalog import Catalog, CatalogError, Keys
 from .display import NO_PINGS, FilmList, credits
 
 BERLIN = ZoneInfo("Europe/Berlin")
+CHECK_TIME = time(15, tzinfo=BERLIN)
 WEEK = timedelta(days=6)  # Including today.
 log = logging.getLogger("red.movies")
 
@@ -75,26 +76,36 @@ class Movies(commands.Cog):
             self._catalog = Catalog(self.session, keys)
         return self._catalog
 
-    async def _daily(self, guild, *, force=False):
+    async def _daily(self, guild):
         config = self.config.guild(guild)
-        settings = await config.all()
-        channel = guild.get_channel(settings["channel_id"])
-        if not isinstance(channel, discord.TextChannel):
-            return "Bitte zuerst mit `movies setchannel #bot` einen Textkanal auswählen."
-        if not can_post(channel, guild.me):
-            return "Im Zielkanal fehlen Leserechte, Schreibrechte oder „Links einbetten“."
-
         day = today()
         key = day.isoformat()
-        first = max(day - WEEK, date.fromisoformat(settings["started"]))
+        async with self._publish:
+            settings = await config.all()
+            channel = guild.get_channel(settings["channel_id"])
+            if not isinstance(channel, discord.TextChannel):
+                return "Bitte zuerst mit `movies setchannel #bot` einen Textkanal auswählen."
+            if not can_post(channel, guild.me):
+                return "Im Zielkanal fehlen Leserechte, Schreibrechte oder „Links einbetten“."
+            if key in settings["history"]:
+                return "Die heutige Prüfung wurde bereits gestartet."
+
+            first = max(day - WEEK, date.fromisoformat(settings["started"]))
+            history = {
+                stamp: ids
+                for stamp, ids in settings["history"].items()
+                if first.isoformat() <= stamp < key
+            }
+            # Claim the day before any network call, even if it fails or finds no films.
+            history[key] = []
+            await config.history.set(history)
+
         catalog = await self._api()
-        previous = frozenset(
-            mid
-            for stamp, ids in settings["history"].items()
-            if first.isoformat() <= stamp < key
-            for mid in ids
-        )
-        edition = await catalog.releases(first, day, force=force, exclude=previous)
+        previous = frozenset(mid for ids in history.values() for mid in ids)
+        edition = await catalog.releases(first, day, force=True, exclude=previous)
+        if not edition:
+            self._active.pop(guild.id, None)
+            return "Keine neuen Digitalstarts mit Anbietern gefunden."
 
         async with self._publish:
             # Settings, day and permissions can change while TMDB is responding.
@@ -102,52 +113,23 @@ class Movies(commands.Cog):
             if (
                 state["channel_id"] != channel.id
                 or state["started"] != settings["started"]
+                or state["history"].get(key) != []
                 or day != today()
                 or not can_post(channel, guild.me)
                 or await self.bot.cog_disabled_in_guild(self, guild)
             ):
                 return "Tagespost wegen geänderter Einstellungen oder Tageswechsel übersprungen."
-            history = {
-                stamp: ids
-                for stamp, ids in state["history"].items()
-                if first.isoformat() <= stamp <= key
-            }
-            if not edition:
-                if history != state["history"]:
-                    await config.history.set(history)
-                if key not in history:
-                    self._active.pop(guild.id, None)
-                return "Keine neuen Digitalstarts mit Anbietern gefunden."
-
-            message_id = state["message_id"] if key in history else None
-            active = self._active.get(guild.id)
-            if message_id and active and active.movies == edition and not active.is_finished():
-                return "Die heutige Liste ist aktuell."
             view = FilmList(f"Neu digital · {day:%d.%m.%Y}", edition, daily=True)
-            if message_id:
-                try:
-                    view.message = await channel.get_partial_message(message_id).edit(
-                        **view.payload()
-                    )
-                except discord.NotFound:
-                    return (
-                        "Der heutige Post wurde entfernt. Der nächste Tagespost ist morgen möglich."
-                    )
-            else:
-                view.message = await channel.send(**view.payload())
-
-            # Only replace controls on this message. Yesterday's buttons expire on their own.
-            if active and message_id:
-                active.stop()
+            view.message = await channel.send(**view.payload())
             self._active[guild.id] = view
-            history[key] = sorted(set(history.get(key, [])) | {m.id for m in edition})
+            history[key] = sorted({m.id for m in edition})
             await config.set(dict(state, history=history, message_id=view.message.id))
-            return "Tagespost aktualisiert." if message_id else "Tagespost gesendet."
+            return "Tagespost gesendet."
 
-    async def _check(self, guild, *, force=False):
+    async def _check(self, guild):
         try:
             async with asyncio.timeout(180):
-                result = await self._daily(guild, force=force)
+                result = await self._daily(guild)
         except CatalogError as exc:
             result = str(exc)
         except discord.HTTPException:
@@ -161,7 +143,7 @@ class Movies(commands.Cog):
         self._status[guild.id] = f"{datetime.now(BERLIN):%d.%m. %H:%M} Uhr · {result}"
         return result
 
-    @tasks.loop(hours=1)
+    @tasks.loop(time=CHECK_TIME)
     async def poll(self):
         for guild_id, settings in (await self.config.all_guilds()).items():
             guild = self.bot.get_guild(guild_id)
@@ -248,13 +230,11 @@ class Movies(commands.Cog):
         """Zeigt die Quellen und Lizenzhinweise für Movies."""
         await ctx.send(embed=credits(), allowed_mentions=NO_PINGS)
 
-    @movies.command(name="status")
-    async def movies_status(self, ctx):
-        """Zeigt den Zielkanal, die letzte Prüfung und die eingerichteten Dienste."""
+    async def _send_status(self, ctx):
         keys = await Keys.read(self.bot)
         channel = ctx.guild.get_channel(await self.config.guild(ctx.guild).channel_id())
         target = (
-            channel.mention
+            f"{channel.mention} · täglich um {CHECK_TIME:%H:%M} Uhr Berliner Zeit"
             if channel and channel.permissions_for(ctx.author).view_channel
             else "aus oder nicht sichtbar"
         )
@@ -268,14 +248,16 @@ class Movies(commands.Cog):
             allowed_mentions=NO_PINGS,
         )
 
+    @movies.command(name="status")
+    async def movies_status(self, ctx):
+        """Zeigt den Zeitplan, die letzte Prüfung und die eingerichteten Dienste."""
+        await self._send_status(ctx)
+
     @movies.command(name="check")
     @commands.has_permissions(manage_guild=True)
-    @commands.cooldown(1, 60, commands.BucketType.guild)
     async def movies_check(self, ctx):
-        """Prüft jetzt und aktualisiert den Post im eingestellten Kanal."""
-        async with ctx.typing():
-            result = await self._check(ctx.guild, force=True)
-        await ctx.send(result)
+        """Zeigt den Status der täglichen Prüfung, ohne einen neuen Abruf zu starten."""
+        await self._send_status(ctx)
 
     @movies.command(name="setchannel")
     @commands.has_permissions(manage_guild=True)
@@ -316,9 +298,7 @@ class Movies(commands.Cog):
             await ctx.send("Die automatischen Filmnachrichten sind ausgeschaltet.")
             return
         await ctx.send(
-            f"Stündliche Prüfung aktiv. Pro Tag erscheint höchstens eine Filmliste in {channel.mention}.",
+            f"Ich prüfe täglich um {CHECK_TIME:%H:%M} Uhr Berliner Zeit und poste "
+            f"bei neuen Filmen eine Liste in {channel.mention}.",
             allowed_mentions=NO_PINGS,
         )
-        async with ctx.typing():
-            result = await self._check(ctx.guild)
-        await ctx.send(result)

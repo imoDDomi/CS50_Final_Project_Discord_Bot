@@ -3,7 +3,7 @@
 import asyncio
 from contextlib import nullcontext
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -273,7 +273,6 @@ def bot_setup(monkeypatch):
     channel = Mock(spec=discord.TextChannel, id=15, guild=guild, mention="#bot")
     channel.permissions_for.return_value = discord.Permissions.all()
     channel.send = AsyncMock(return_value=Mock(id=876))
-    channel.get_partial_message.return_value.edit = AsyncMock(return_value=Mock(id=876))
     guild.get_channel.side_effect = lambda cid: channel if cid == channel.id else None
     ctx = Mock(guild=guild, channel=channel, send=AsyncMock(), typing=nullcontext)
     cog = movies.Movies(bot)
@@ -286,26 +285,35 @@ async def activate(setup):
     await setup.cog.movies_setchannel.callback(setup.cog, setup.ctx, setup.channel)
 
 
-async def test_daily_activation_concurrent_checks_restart_and_extra_provider(bot_setup):
+async def test_setchannel_and_manual_check_only_report_the_schedule(bot_setup):
     s = bot_setup
     await activate(s)
-    s.api.releases.assert_awaited_once_with(DAY, DAY, force=False, exclude=frozenset())
+    assert "15:00 Uhr Berliner Zeit" in s.ctx.send.await_args.args[0]
+    await s.cog.movies_check.callback(s.cog, s.ctx)
+    assert "15:00 Uhr Berliner Zeit" in s.ctx.send.await_args.args[0]
+    s.api.releases.assert_not_awaited()
+    s.channel.send.assert_not_awaited()
+    assert not s.state["history"]
+
+
+async def test_single_daily_fetch_and_post_even_on_concurrent_runs_or_reload(bot_setup):
+    s = bot_setup
+    await activate(s)
+    await asyncio.gather(s.cog._daily(s.ctx.guild), s.cog._daily(s.ctx.guild))
+    s.api.releases.assert_awaited_once_with(DAY, DAY, force=True, exclude=frozenset())
     assert s.state["history"] == {DAY.isoformat(): [42]}
     assert s.state["message_id"] == 876
     s.channel.send.assert_awaited_once()
     assert s.channel.send.await_args.kwargs["view"] is None
-    s.cog._active.clear()  # Same stored message after a Red reload.
+    s.cog._active.clear()
     s.api.releases.return_value = (replace(MOVIE, platforms=(("Abo", ("Filmclub", "Filmplus")),)),)
-    await asyncio.gather(s.cog._daily(s.ctx.guild), s.cog._daily(s.ctx.guild))
-    s.channel.send.assert_awaited_once()
-    s.channel.get_partial_message.assert_called_once_with(876)
-    edit = s.channel.get_partial_message.return_value.edit
-    edit.assert_awaited_once()
-    assert "Filmplus" in edit.await_args.kwargs["embeds"][0].description
-    s.api.releases.return_value += (replace(MOVIE, id=500),)
+    await activate(s)
     await s.cog.movies_check.callback(s.cog, s.ctx)
-    assert s.api.releases.await_args.kwargs["force"] is True
-    assert len(edit.await_args.kwargs["embeds"]) == 2 and s.channel.send.await_count == 1
+    await s.cog._daily(s.ctx.guild)
+    s.api.releases.assert_awaited_once()
+    s.channel.send.assert_awaited_once()
+    s.channel.get_partial_message.assert_not_called()
+    s.channel.send.return_value.edit.assert_not_called()
 
 
 async def test_late_listings_are_sent_once_without_initial_backlog_or_empty_posts(
@@ -314,25 +322,25 @@ async def test_late_listings_are_sent_once_without_initial_backlog_or_empty_post
     s = bot_setup
     s.api.releases.return_value = ()
     await activate(s)
+    await s.cog._daily(s.ctx.guild)
+    s.api.releases.return_value = (MOVIE,)
+    await s.cog._daily(s.ctx.guild)
+    s.api.releases.assert_awaited_once()
     s.channel.send.assert_not_awaited()
     monkeypatch.setattr(movies, "today", lambda: DAY + timedelta(days=1))
-    s.api.releases.return_value = (MOVIE,)
-    await asyncio.gather(s.cog._daily(s.ctx.guild), s.cog._daily(s.ctx.guild))
+    await s.cog._daily(s.ctx.guild)
     s.channel.send.assert_awaited_once()
     monkeypatch.setattr(movies, "today", lambda: DAY + timedelta(days=2))
-    s.api.releases.return_value = ()
+    s.api.releases.return_value = (replace(MOVIE, id=77, digital=movies.today()),)
     await s.cog._daily(s.ctx.guild)
     assert s.api.releases.await_args.kwargs["exclude"] == {MOVIE.id}
-    s.channel.send.assert_awaited_once()
-    s.api.releases.return_value += (replace(MOVIE, id=77, digital=movies.today()),)
-    await s.cog._daily(s.ctx.guild)
     assert s.channel.send.await_count == 2 and len(s.channel.send.await_args.kwargs["embeds"]) == 1
     monkeypatch.setattr(movies, "today", lambda: DAY + timedelta(days=10))
     s.api.releases.return_value = ()
     await s.cog._daily(s.ctx.guild)
-    assert not s.state["history"]
+    assert s.state["history"] == {movies.today().isoformat(): []}
     s.api.releases.assert_awaited_with(
-        DAY + timedelta(days=4), DAY + timedelta(days=10), force=False, exclude=frozenset()
+        DAY + timedelta(days=4), DAY + timedelta(days=10), force=True, exclude=frozenset()
     )
 
 
@@ -352,6 +360,7 @@ async def test_missing_keys_disabled_channel_and_inflight_cancellation(bot_setup
 
     s.api.releases.side_effect = disable_during_fetch
     await activate(s)
+    await s.cog._daily(s.ctx.guild)
     assert not s.state["channel_id"]
     s.channel.send.assert_not_awaited()
 
@@ -368,8 +377,13 @@ async def test_manual_search_and_preview_stay_in_invoking_channel(bot_setup):
     assert s.state["message_id"] is None
 
 
-async def test_hourly_scheduler_skips_inactive_servers_and_survives_api_failure(bot_setup):
+async def test_berlin_scheduler_skips_inactive_servers_and_waits_until_tomorrow_on_failure(
+    bot_setup, monkeypatch
+):
     s = bot_setup
+    await activate(s)
+    assert s.cog.poll.time == [time(15, tzinfo=movies.BERLIN)]
+    assert s.cog.poll.time[0].tzinfo.key == "Europe/Berlin"
     s.cog.config.all_guilds = AsyncMock(
         return_value={
             125: {"channel_id": 15},
@@ -377,23 +391,26 @@ async def test_hourly_scheduler_skips_inactive_servers_and_survives_api_failure(
             127: {"channel_id": None},
         }
     )
-    s.cog.bot.get_guild.side_effect = lambda guild_id: Mock(id=guild_id)
+    s.cog.bot.get_guild.side_effect = lambda gid: s.ctx.guild if gid == 125 else Mock(id=gid)
     s.cog.bot.cog_disabled_in_guild.side_effect = lambda cog, guild: guild.id == 126
-    s.cog._daily = AsyncMock(side_effect=[CatalogError("API-Limit erreicht."), "Aktuell."])
-    assert s.cog.poll.hours == 1
+    s.api.releases.side_effect = [CatalogError("API-Limit erreicht."), (MOVIE,)]
     await s.cog.poll()
     assert "API-Limit erreicht" in s.cog._status[125]
     await s.cog.poll()
-    assert set(s.cog._status) == {125} and "Aktuell" in s.cog._status[125]
-    assert s.cog._daily.await_count == 2
+    s.api.releases.assert_awaited_once()
+    s.channel.send.assert_not_awaited()
+    monkeypatch.setattr(movies, "today", lambda: DAY + timedelta(days=1))
+    await s.cog.poll()
+    assert set(s.cog._status) == {125} and "gesendet" in s.cog._status[125]
+    assert s.api.releases.await_count == 2
+    s.channel.send.assert_awaited_once()
 
 
-async def test_removed_daily_post_is_not_recreated(bot_setup):
+async def test_existing_post_from_hourly_version_is_never_replaced(bot_setup):
     s = bot_setup
     await activate(s)
-    s.api.releases.return_value += (replace(MOVIE, id=43),)
-    s.channel.get_partial_message.return_value.edit.side_effect = discord.NotFound(
-        SimpleNamespace(status=404, reason="gone"), "gone"
-    )
-    assert "entfernt" in await s.cog._daily(s.ctx.guild)
-    s.channel.send.assert_awaited_once()
+    s.state.update(history={DAY.isoformat(): [42]}, message_id=876)
+    await s.cog._daily(s.ctx.guild)
+    s.api.releases.assert_not_awaited()
+    s.channel.send.assert_not_awaited()
+    s.channel.get_partial_message.assert_not_called()

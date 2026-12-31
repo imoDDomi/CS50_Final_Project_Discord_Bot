@@ -1,8 +1,9 @@
 # Movies für Red-DiscordBot
 
-Movies meldet **den ersten bei TMDB eingetragenen Digitalstart eines Films in
-Deutschland**, sobald JustWatch über TMDB mindestens ein Angebot für Deutschland
-liefert. Die Liste enthält alle gemeldeten Plattformen. Preise und Tonspuren
+Movies prüft **täglich um 15:00 Uhr Berliner Zeit** auf neue Digitalstarts in
+Deutschland. Ein Film erscheint in der Liste, wenn TMDB einen deutschen
+Digitalstart und JustWatch über TMDB mindestens ein Angebot für Deutschland
+meldet. Die Liste enthält alle gemeldeten Plattformen. Preise und Tonspuren
 spielen keine Rolle.
 
 ## So sieht eine Filmkarte aus
@@ -49,8 +50,9 @@ unverändert. Auf der getesteten Red-Installation ist kein zusätzliches
    **Links einbetten**. Teste im Server mit `[p]movies test` oder
    `[p]movies search Dune`. Der Bot übernimmt geänderte Schlüssel ab der
    nächsten Anfrage. Es ist kein Reload nötig.
-5. Mit **`[p]movies setchannel #bot`** aktivierst du die tägliche Nachricht
-   und startest sofort die erste Prüfung. Ersetze `#bot` durch deinen Kanal.
+5. Mit **`[p]movies setchannel #bot`** aktivierst du die tägliche Nachricht.
+   Ersetze `#bot` durch deinen Kanal. Die erste Prüfung startet beim nächsten
+   Termin um 15:00 Uhr.
 
 Trage Schlüssel nur in die [Formulare von Red](https://docs.discord.red/en/stable/cog_guides/core.html#set-api)
 ein. Ein GitHub-Secret oder ein Zugang für den Runner ist dafür unnötig.
@@ -63,28 +65,28 @@ ein. Ein GitHub-Secret oder ein Zugang für den Runner ist dafür unnötig.
 | `[p]movies week` | Letzte sieben Kalendertage einschließlich heute |
 | `[p]movies search Dune` | Bis zu fünf passende Filme, auch ältere Titel und Filme ohne gemeldeten Anbieter |
 | `[p]movies test` | Vorschau mit bis zu drei aktuellen Wochenstarts im Aufrufkanal |
-| `[p]movies status` | Konfiguration und letzte automatische oder manuelle Prüfung seit dem Laden |
+| `[p]movies status` | Zielkanal, Zeitplan, API-Konfiguration und letzte Prüfung seit dem Laden |
 | `[p]movies credits` | Quellen und Lizenzhinweise |
-| `[p]movies setchannel #bot` | Kanal einstellen und erste Prüfung starten |
-| `[p]movies check` | Daten neu abrufen und die automatische Tagesliste im Zielkanal aktualisieren |
+| `[p]movies setchannel #bot` | Kanal für den nächsten 15-Uhr-Termin einstellen |
+| `[p]movies check` | Status anzeigen, ohne Filmabfrage oder Versand |
 | `[p]movies setchannel off` | Automatik abschalten und die gespeicherten Serverdaten von Movies entfernen |
 
 Für `setchannel` und `check` brauchst du **Server verwalten**. Manuelle
-Ansichten erscheinen im Aufrufkanal. Nur die Automatik und `check`
-aktualisieren die gemeinsame Nachricht im gewählten Zielkanal.
+Ansichten wie `[p]movies week` und `[p]movies test` können jederzeit Daten
+abrufen. Sie erscheinen im Aufrufkanal und lassen den Tagespost unverändert.
 
 ## Wann erscheint ein Film?
 
-- Der Bot prüft nach dem Laden und anschließend stündlich, solange ein Kanal
-  eingerichtet ist. Der Kalendertag richtet sich nach **Europe/Berlin**.
-- Die erste Prüfung beginnt mit dem Einrichtungstag. Danach prüft der Bot
-  zusätzlich bis zu sechs zurückliegende Tage. So kann er Titel nachtragen,
-  deren Plattform erst später gemeldet wird. Auf der Karte bleibt der
-  ursprüngliche Digitalstart sichtbar.
-- Der erste Treffer erzeugt eine Nachricht. Weitere Titel und geänderte
-  Plattformen ergänzt der Bot am selben Tag per Bearbeitung. Ein neuer Anbieter
-  für einen bereits gemeldeten Film löst am Folgetag keine weitere Meldung aus.
-  Ohne Treffer bleibt der Kanal ruhig.
+- Der Zeitplan richtet sich nach **Europe/Berlin**. Auch bei Sommer- und
+  Winterzeit bleibt der Termin bei 15:00 Uhr. Ist der Bot zu diesem Zeitpunkt
+  offline oder schlägt der Abruf fehl, wartet er bis zum nächsten Termin.
+  Ein Neustart oder Reload löst keine zusätzliche Prüfung aus.
+- Der Bot prüft den aktuellen Tag und bis zu sechs Vortage, frühestens ab dem
+  Einrichtungstag. So kann er am Folgetag auch Filme erfassen, die erst nach
+  15:00 Uhr gelistet wurden. Die Karte zeigt das ursprüngliche Digitaldatum.
+- Bei Treffern sendet der Bot eine gemeinsame Nachricht. Der Inhalt bleibt
+  auf dem Stand dieser Prüfung. Ein weiterer Anbieter für einen bereits
+  gemeldeten Film löst keine neue Meldung aus. Ohne Treffer bleibt der Kanal ruhig.
 - Pro Seite erscheinen bis zu drei Filmkarten. Personen mit Zugriff auf den
   Kanalverlauf blättern gemeinsam. Die Buttons manueller Listen laufen nach
   30 Minuten Inaktivität ab. Für aktuelle Daten erneut `[p]movies` oder

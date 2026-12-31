@@ -19,9 +19,10 @@ Angebote. Die Karten gruppieren alle gemeldeten Plattformen nach Abo, kostenlose
 und werbefinanzierten Angeboten, Leihe und Kauf. Dazu kommen Poster, Genre,
 Laufzeit, FSK, IMDb-Bewertung und Trailer, soweit verfügbar.
 
-Mit `!movies setchannel #bot` aktivierst du eine gemeinsame Tagesliste.
-Der Bot prüft stündlich, ergänzt neue Filme in derselben Nachricht und bleibt
-an Tagen ohne Treffer still. [Einrichtung, Beispiel und Quellen](docs/MOVIES.md)
+Mit `!movies setchannel #bot` aktivierst du die Tagesliste. Der Bot prüft
+**täglich um 15:00 Uhr Berliner Zeit** und sendet bei neuen Filmen eine
+Nachricht. Ohne Treffer bleibt der Kanal ruhig.
+[Einrichtung, Beispiel und Quellen](docs/MOVIES.md)
 
 ## Expenses in Discord
 

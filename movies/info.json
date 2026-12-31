@@ -1,9 +1,9 @@
 {
     "author": ["Dominik Polo"],
     "short": "Deutsche Digitalstarts mit Anbietern, IMDb-Bewertung und Trailer",
-    "description": "Zeigt Filme mit Digitalstart in Deutschland und den dort verfügbaren Plattformen. Optional eine täglich aktualisierte Nachricht in einem Serverkanal.",
+    "description": "Zeigt Digitalstarts und verfügbare Plattformen in Deutschland. Optional prüft Movies täglich um 15:00 Uhr Berliner Zeit und sendet bei Treffern eine Filmliste.",
     "install_msg": "Nach [p]load movies per DM [p]set api tmdb und optional [p]set api omdb einrichten. Tagespost mit [p]movies setchannel #bot aktivieren. Anleitung und Quellen unter <https://github.com/imoDDomi/CS50_Final_Project_Discord_Bot/blob/main/docs/MOVIES.md>",
-    "end_user_data_statement": "Movies speichert pro Server den Zielkanal, das Startdatum, die ID des Tagesposts und die gemeldeten Film-IDs der letzten sieben Tage. Red verwaltet die API-Schlüssel botweit. Bei der Suche geht der Suchtext an TMDB, für Bewertungen die IMDb-ID an OMDb. Der Cog speichert keine Discord-Nutzerprofile oder Suchverläufe. Discord speichert Befehle und Filmlisten.",
+    "end_user_data_statement": "Movies speichert pro Server den Zielkanal, das Startdatum, die ID des letzten Tagesposts sowie Prüftage und gemeldete Film-IDs der letzten sieben Tage. Red verwaltet die API-Schlüssel botweit. Bei der Suche geht der Suchtext an TMDB, für Bewertungen die IMDb-ID an OMDb. Der Cog speichert keine Discord-Nutzerprofile oder Suchverläufe. Discord speichert Befehle und Filmlisten.",
     "min_bot_version": "3.5.20",
     "min_python_version": [3, 11, 0],
     "requirements": ["tzdata>=2024.1"],

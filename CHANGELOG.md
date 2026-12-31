@@ -7,8 +7,10 @@
 - Neuer [Movies-Cog](docs/MOVIES.md) mit deutschen Digitalstarts, Plattformen
   nach Angebotsart, Postern, Genre, Laufzeit, FSK, Trailern und optionaler
   IMDb-Bewertung über OMDb.
-- Tagesliste pro Server, stündliche Prüfung auf neue und verspätet gelistete
-  Angebote, Wochenansicht und Titelsuche. Tagesposts sind anfangs ausgeschaltet.
+- Movies prüft täglich um 15:00 Uhr Berliner Zeit und veröffentlicht bei
+  Treffern einmalig die Tagesliste. Einrichtung und Reload lösen keine
+  Prüfung aus. `[p]movies check` zeigt jetzt nur den Status an.
+  Tagesposts sind anfangs ausgeschaltet.
 - Deployment und optionaler Reload unterstützen `movies`. Die separat auf
   Unraid abgelegte Kopie von `auto_reload.py` bei Bedarf aktualisieren.
 
