@@ -372,5 +372,6 @@ class Catalog:
                 sorted(movies, key=lambda m: (-m.digital.toordinal(), m.title.casefold(), m.id))
             )
             self._range = first, today
-            self._expires = monotonic() + self.availability.valid_for(ids)
+            # A partial response must not suppress a fresh check once the service recovers.
+            self._expires = 0 if self.warning else monotonic() + self.availability.valid_for(ids)
             return self._snapshot

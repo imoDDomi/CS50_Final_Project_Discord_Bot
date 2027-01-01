@@ -175,6 +175,20 @@ erschöpftem Kontingent bleiben deutsche Treffer verfügbar. Manuelle
 Abfragen und der Prüfstatus weisen auf unvollständige Ergebnisse hin.
 Das Log enthält das Ergebnis der automatischen Prüfung auch an Tagen ohne Treffer.
 
+Bei Verbindungsabbrüchen oder Zeitüberschreitungen versucht der Bot den Abruf
+einmal über eine frische IPv4-Verbindung. Auch vorübergehende Serverfehler
+erhalten einen zweiten Versuch. Einzelne fehlgeschlagene Abrufe bleiben
+offen. Nach drei aufeinanderfolgenden Ausfällen pausiert die Auslandsabfrage
+für 45 Sekunden. Bei einem abgelehnten Schlüssel oder HTTP 429 pausiert sie
+für 15 Minuten. Ein ausgeschöpftes Kontingent bleibt bis zum gemeldeten
+Rücksetzzeitpunkt gesperrt.
+
+Bei einer Warnung meldet die Vorschau nur die bisher bestätigten Treffer.
+Das Red-Log unter `red.movies` zeigt die Fehlerart und die Trefferzahl der
+Vorschau. `[p]movies status` unterscheidet den automatischen 15-Uhr-Lauf von
+der manuellen Vorschau. Nach Ende einer Pause kannst du `[p]movies preview`
+erneut aufrufen. Ein Reload ist dafür nicht nötig.
+
 ## Quellen und Nutzung
 
 <img src="https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg" width="100" alt="TMDB">

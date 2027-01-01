@@ -117,7 +117,9 @@ class Movies(commands.Cog):
         catalog = await self._api()
         edition = await new_releases(catalog, first, day, history)
         if not edition:
-            return "Keine neuen Digitalstarts mit Anbietern gefunden." + notice(catalog)
+            if catalog.warning:
+                return "Bisher keine neuen Digitalstarts bestätigt." + notice(catalog)
+            return "Keine neuen Digitalstarts mit Anbietern gefunden."
 
         async with self._publish:
             # Settings, day and permissions can change while TMDB is responding.
@@ -212,20 +214,25 @@ class Movies(commands.Cog):
                 "Die Filmdaten sind momentan unvollständig. Bitte später erneut versuchen."
             )
             return
+        warning = notice(catalog, search=bool(query))
+        if daily:
+            log.info("Manuelle Filmvorschau · %d Treffer%s", len(films), warning)
         if not films:
             reason = "Keine Digitalstarts mit Anbietern in diesem Zeitraum."
             if query:
                 reason = "Kein Film gefunden."
+            elif warning:
+                reason = "Bisher keine neuen Digitalstarts bestätigt."
             elif daily:
                 reason = "Aktuell keine neuen Digitalstarts für den Tagespost."
-            await ctx.send(reason + notice(catalog, search=bool(query)))
+            await ctx.send(reason + warning)
             return
         try:
             payload = film_list(title, films, attach_files=permissions.attach_files)
         except AttachmentRequired as exc:
             await ctx.send(str(exc))
             return
-        payload["content"] += notice(catalog, search=bool(query))
+        payload["content"] += warning
         await ctx.send(**payload)
 
     @commands.group(invoke_without_command=True)
@@ -285,7 +292,9 @@ class Movies(commands.Cog):
             if self._catalog.omdb_failed:
                 omdb = "Abruf fehlgeschlagen. Zugang oder Kontingent prüfen."
             audio = self._catalog.availability.status
-        status = self._status.get(ctx.guild.id, "Seit dem Laden noch keine Prüfung.")
+        status = self._status.get(
+            ctx.guild.id, "Seit dem Laden noch kein automatischer 15-Uhr-Lauf."
+        )
         await ctx.send(
             f"**Tagespost** · {target}\n**TMDB** · {tmdb}  |  **OMDb** · {omdb}\n"
             f"**Movie of the Night** · {audio}\n{status}",

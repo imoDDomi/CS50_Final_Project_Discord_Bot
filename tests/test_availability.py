@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
 
 import asyncio
+import socket
 from datetime import date, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import aiohttp
@@ -197,7 +199,7 @@ def fake_session(status, payload=None):
     return session
 
 
-@pytest.mark.parametrize("status", [302, 401, 403, 429, 503])
+@pytest.mark.parametrize("status", [401, 403, 429])
 async def test_failed_or_misidentified_audio_never_breaks_german_release_or_leaks_key(
     status, caplog
 ):
@@ -212,6 +214,87 @@ async def test_failed_or_misidentified_audio_never_breaks_german_release_or_leak
     assert api.warning and "private-value" not in api.warning + repr(api.keys) + caplog.text
     session.get.assert_called_once()
     assert not session.get.call_args.kwargs["allow_redirects"]
+
+
+async def test_real_disconnect_retries_once_on_fresh_verified_client(monkeypatch, caplog):
+    calls = []
+
+    async def serve(request):
+        calls.append(request.path)
+        assert request.headers["X-API-Key"] == "private-key"
+        assert not request.query
+        if len(calls) == 1:
+            request.transport.close()
+            return web.Response()
+        return web.json_response(show(22, us=[offer()]))
+
+    app = web.Application()
+    app.router.add_get("/shows/movie/{mid}", serve)
+    async with TestServer(app) as server, aiohttp.ClientSession() as session:
+        monkeypatch.setattr(availability, "DIRECT", str(server.make_url("/")).rstrip("/"))
+        audio = Availability(session, "private-key", "")
+        with caplog.at_level("INFO", logger="red.movies"):
+            assert await audio.lookup(22) == (("US", ("Kino",)),)
+        assert not audio.warning and not audio.blocked
+        assert await audio.lookup(22) == (("US", ("Kino",)),)
+        assert calls == ["/shows/movie/22", "/shows/movie/22"]
+        assert "Zweiter Versuch" in caplog.text and "private-key" not in caplog.text
+
+
+@pytest.mark.parametrize("status, attempts", [(302, 1), (503, 2)])
+async def test_one_failed_request_does_not_block_or_cache_other_releases(status, attempts):
+    session = fake_session(status)
+    audio = Availability(session, "audio-only", "")
+    assert not await audio.lookup(11, unlisted_release=True)
+    assert session.get.call_count == attempts
+    assert not session.get.call_args.kwargs["allow_redirects"]
+    assert f"HTTP {status}" in audio.warning and not audio.blocked
+    assert not audio._misses and not audio._cache
+    session.get = fake_session(200, show(12, us=[offer()])).get
+    assert await audio.lookup(12) == (("US", ("Kino",)),)
+    session.get = fake_session(200, show(11, ca=[offer()])).get
+    async with audio.release_cache():
+        assert await audio.lookup(11) == (("CA", ("Kino",)),)
+    assert not audio.warning
+
+
+async def test_network_failure_does_not_cache_empty_day_or_expose_raw_details(monkeypatch, caplog):
+    monkeypatch.setattr(availability.asyncio, "sleep", AsyncMock())
+    api = Catalog(Mock(), Keys("tmdb", "", "", "secret-value"))
+    api._discover = AsyncMock(return_value=[2])
+    api._get = AsyncMock(return_value=film(2, US=DAY.isoformat()))
+    failure = TimeoutError("https://example.test/a?token=secret-value")
+    fetch = AsyncMock(side_effect=[failure, failure, {"us": [offer()]}])
+    api.availability._fetch = fetch
+    with caplog.at_level("INFO", logger="red.movies"):
+        assert not await api.releases(DAY, DAY)
+        assert "Zeitüberschreitung" in api.warning
+        assert "secret-value" not in api.warning + caplog.text
+        assert "https://" not in caplog.text
+        assert fetch.await_args.kwargs["session"].closed
+        (film_again,) = await api.releases(DAY, DAY)
+    assert film_again.id == 2 and not api.warning
+    assert fetch.await_count == 3
+
+
+async def test_repeated_outage_backs_off_briefly_and_preserves_tls_checks(monkeypatch):
+    clock = 1800000000
+    monkeypatch.setattr(availability, "time", lambda: clock)
+    monkeypatch.setattr(availability.asyncio, "sleep", AsyncMock())
+    audio = Availability(Mock(), "audio-only", "")
+    dns = aiohttp.ClientConnectorError(SimpleNamespace(), socket.gaierror())
+    audio._fetch = AsyncMock(side_effect=dns)
+    for mid in (11, 12, 13, 14):
+        assert not await audio.lookup(mid)
+    assert "DNS" in audio.blocked and "45 s" in audio.blocked
+    assert audio._fetch.await_count == 6
+    clock += 50
+    assert not audio.blocked
+    cert = aiohttp.ClientConnectorCertificateError(SimpleNamespace(), ValueError())
+    audio._fetch = AsyncMock(side_effect=cert)
+    assert not await audio.lookup(11)
+    assert "TLS-Zertifikat" in audio.blocked
+    audio._fetch.assert_awaited_once_with(11)
 
 
 async def test_unlisted_release_cache_survives_reload_and_new_provider_bypasses_it(monkeypatch):

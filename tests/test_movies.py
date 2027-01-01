@@ -581,6 +581,12 @@ async def test_preview_requires_enabled_schedule_and_partial_results_are_visible
     s.api.releases.assert_not_awaited()
     await activate(s)
     s.api.warning = "Ausland unvollständig"
+    s.api.releases.return_value = ()
+    await s.cog.movies_preview.callback(s.cog, s.ctx)
+    reason = s.ctx.send.await_args.args[0]
+    assert "Bisher" in reason and s.api.warning in reason
+    assert "Aktuell keine" not in reason
+    s.api.releases.return_value = (MOVIE,)
     await s.cog.movies_preview.callback(s.cog, s.ctx)
     assert s.api.warning in s.ctx.send.await_args.kwargs["content"]
     await s.cog._check(s.ctx.guild)

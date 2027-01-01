@@ -10,6 +10,9 @@
 - `[p]movies preview` prüft die noch ungemeldeten Starts im aktuellen Kanal,
   ohne den 15-Uhr-Lauf zu verbrauchen. `[p]movies status` zeigt den Stand
   der Zusatz-API. Auch leere Tagesprüfungen erscheinen im Log.
+- Movie of the Night erhält bei Verbindungsproblemen einen zweiten Versuch.
+  Ein einzelner Abbruch blockiert die übrigen Auslandsangebote nicht mehr.
+  Die Vorschau kennzeichnet unvollständige Ergebnisse und protokolliert die Fehlerart.
 - Neuer [Movies-Cog](docs/MOVIES.md) mit deutschen Digitalstarts, Plattformen
   nach Angebotsart, Postern, Genre, Laufzeit, FSK, Trailern und optionaler
   IMDb-Bewertung über OMDb.

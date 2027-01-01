@@ -2,9 +2,11 @@
 """Look up confirmed German audio per streaming option, across all watched countries."""
 
 import asyncio
+import logging
+import socket
 from contextlib import asynccontextmanager
 from datetime import datetime
-from math import inf
+from math import ceil, inf
 from time import time
 
 import aiohttp
@@ -23,6 +25,34 @@ COUNTRIES = {
 FOREIGN = tuple(code for code in COUNTRIES if code != "DE")
 Audio = tuple[tuple[str, tuple[str, ...]], ...]
 MISS_TTL = 36 * 3600
+log = logging.getLogger("red.movies")
+
+
+class _HTTPStatus(Exception):
+    """Only keep the numeric status. URLs and response bodies may contain credentials."""
+
+    def __init__(self, status: int):
+        self.status = status
+
+
+def _failure(exc: Exception) -> str:
+    if isinstance(exc, _HTTPStatus):
+        return f"HTTP {exc.status}"
+    if isinstance(exc, aiohttp.ClientConnectorCertificateError):
+        return "TLS-Zertifikat nicht vertrauenswürdig"
+    if isinstance(exc, aiohttp.ClientSSLError):
+        return "TLS-Verbindung fehlgeschlagen"
+    if isinstance(exc, TimeoutError):
+        return "Zeitüberschreitung"
+    if isinstance(exc, aiohttp.ClientConnectorError):
+        if isinstance(exc.os_error, socket.gaierror):
+            return "DNS-Auflösung fehlgeschlagen"
+        return "Verbindungsaufbau fehlgeschlagen"
+    if isinstance(exc, aiohttp.ClientPayloadError):
+        return "Antwort unvollständig"
+    if isinstance(exc, aiohttp.ClientConnectionError):
+        return "Verbindung abgebrochen"
+    return "Fehler beim Empfang der Antwort"
 
 
 def _german(track) -> bool:
@@ -90,6 +120,8 @@ class Availability:
         self._locks = [asyncio.Lock() for _ in range(32)]
         self._requests = asyncio.Semaphore(3)
         self._retry = 0.0
+        self._failures = 0
+        self._partial = ""
         self._partial_until = 0.0
         self._error = ""
         self._remaining = None
@@ -97,14 +129,17 @@ class Availability:
 
     @property
     def blocked(self) -> str:
-        if self._remaining == 0 and self._reset > time():
+        now = time()
+        if self._remaining == 0 and self._reset > now:
             return "Kontingent aufgebraucht."
-        return self._error if self._retry > time() else ""
+        if self._retry > now:
+            return f"{self._error} Pause für weitere {ceil(self._retry - now)} s."
+        return ""
 
     @property
     def warning(self) -> str:
         if not self.blocked and self._partial_until > time():
-            return "Einzelne Tonspuren konnten nicht geprüft werden."
+            return self._partial
         return self.blocked
 
     def valid_for(self, movie_ids) -> float:
@@ -143,6 +178,7 @@ class Availability:
     @asynccontextmanager
     async def release_cache(self):
         """Only release misses survive a reload. Never persist search results or raw responses."""
+        self._partial_until = 0.0
         before = await self._store() if self._store is not None else self._misses
         now = time()
         self._misses = {mid: end for mid, end in before.items() if end > now and self.enabled}
@@ -152,8 +188,9 @@ class Availability:
             if self._store is not None and self._misses != before:
                 await self._store.set(self._misses)
 
-    async def _fetch(self, movie_id: int) -> dict | None:
-        async with self.session.get(
+    async def _fetch(self, movie_id: int, *, session=None) -> dict | None:
+        client = self.session if session is None else session
+        async with client.get(
             f"{self._base}/shows/movie/{movie_id}",
             headers=self._headers,
             allow_redirects=False,
@@ -162,14 +199,7 @@ class Availability:
             if response.status == 404:
                 return None
             if response.status != 200:
-                if response.status in (401, 403):
-                    self._error = "Zugang abgelehnt. API-Schlüssel prüfen."
-                elif response.status == 429:
-                    self._error = "API-Limit erreicht."
-                else:
-                    self._error = "Dienst momentan nicht erreichbar."
-                self._retry = time() + 900
-                return None
+                raise _HTTPStatus(response.status)
             data = await response.json(content_type=None)
             if (
                 data.get("showType") != "movie"
@@ -178,6 +208,58 @@ class Availability:
             ):
                 raise ValueError
             return data["streamingOptions"]
+
+    def _pause(self, reason: str, seconds: int):
+        until = time() + seconds
+        if until > self._retry:
+            self._retry = until
+            self._error = reason
+            log.warning("Movie of the Night · %s Pause für %s s.", reason, seconds)
+
+    async def _with_retry(self, movie_id: int) -> dict | None:
+        try:
+            return await self._fetch(movie_id)
+        except aiohttp.ClientSSLError:
+            raise  # Never bypass certificate verification.
+        except (_HTTPStatus, aiohttp.ClientError, TimeoutError) as exc:
+            if isinstance(exc, _HTTPStatus) and exc.status not in (408, 500, 502, 503, 504):
+                raise
+            fresh_connection = isinstance(
+                exc, (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError, TimeoutError)
+            )
+            log.info(
+                "Movie of the Night · %s (%s). Zweiter Versuch.", _failure(exc), type(exc).__name__
+            )
+            await asyncio.sleep(0.5)
+            if self.blocked:
+                raise
+        if fresh_connection:
+            # Retry a broken pool connection or unreachable IPv6 route over fresh IPv4.
+            async with aiohttp.ClientSession(
+                connector=aiohttp.TCPConnector(family=socket.AF_INET),
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as client:
+                return await self._fetch(movie_id, session=client)
+        return await self._fetch(movie_id)
+
+    def _failed(self, exc: Exception):
+        if self.blocked:
+            return
+        if isinstance(exc, _HTTPStatus) and exc.status in (401, 403, 429):
+            message = "API-Limit erreicht." if exc.status == 429 else "API-Schlüssel prüfen."
+            self._pause(f"HTTP {exc.status} · {message}", 900)
+            return
+        reason = _failure(exc)
+        self._failures += 1
+        # Keep the warning for the entire (up to three minute) scan, even if a
+        # temporary pause ends mid-scan. A fresh release scan resets it.
+        self._partial = f"{reason}. Einzelne Filme konnten nicht geprüft werden."
+        self._partial_until = time() + 180
+        if self._failures >= 3 or isinstance(exc, aiohttp.ClientSSLError):
+            self._pause(f"{reason}.", 45)
+            self._failures = 0
+            return
+        log.warning("Movie of the Night · %s (%s).", reason, type(exc).__name__)
 
     async def lookup(self, movie_id: int, *, unlisted_release: bool = False) -> Audio:
         if not self.enabled:
@@ -196,14 +278,15 @@ class Availability:
                 if self.blocked:
                     return ()
                 try:
-                    options = await self._fetch(movie_id)
+                    options = await self._with_retry(movie_id)
+                    self._failures = 0
                     groups, next_change = german_audio(options or {}, now)
-                except (ValueError, TypeError, AttributeError):
-                    self._partial_until = time() + 900
+                except (_HTTPStatus, aiohttp.ClientError, TimeoutError) as exc:
+                    self._failed(exc)
                     return ()
-                except (aiohttp.ClientError, TimeoutError):
-                    self._error = "Dienst momentan nicht verfügbar."
-                    self._retry = time() + 900
+                except (ValueError, TypeError, AttributeError):
+                    self._partial = "Einzelne Tonspuren konnten nicht geprüft werden."
+                    self._partial_until = time() + 180
                     return ()
             if groups:
                 self._misses.pop(key, None)
