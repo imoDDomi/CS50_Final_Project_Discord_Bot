@@ -45,14 +45,22 @@ Poster-Vorschauen und optionale Textanhänge liegen bei Discord. Die Moderation
 kann sie dort löschen.
 
 Die Titelsuche übermittelt den eingegebenen Suchtext an TMDB. Verwende nur
-Filmtitel. Für die IMDb-Bewertung erhält OMDb die IMDb-Film-ID. Die Anfragen
+Filmtitel. Für die IMDb-Bewertung erhält OMDb die IMDb-Film-ID. Bei aktivierter
+Auslandsprüfung erhält Movie of the Night die TMDB-Film-ID, je nach Zugang
+direkt oder über RapidAPI. Das gilt auch für Treffer der Titelsuche. Die Anfragen
 enthalten keine Discord-Namen, Kanal- oder Benutzer-IDs. Movies führt keinen
 Suchverlauf. Der Bot hält Filmlisten für wiederholte Abrufe im Arbeitsspeicher
 und erstellt Textanhänge dort direkt für den Versand. Bewertungen verwendet er
-bis zu 24 Stunden erneut.
+bis zu 24 Stunden erneut. Bestätigte Auslandstonspuren bleiben bis zu
+24 Stunden im Arbeitsspeicher. Bei Digitalstarts ohne gelisteten Anbieter
+und ohne bestätigte deutsche Auslandstonspur merkt sich Movies botweit nur
+die Film-ID und eine Ablaufzeit von 36 Stunden. Beim nächsten Listenabruf
+entfernt der Cog abgelaufene Einträge. Titelsuchen erzeugen keine solchen
+dauerhaften Einträge.
 
 Red verwaltet die API-Schlüssel botweit. Andere installierte Cogs können sie
-lesen. Mit `[p]set api remove tmdb` bzw. `[p]set api remove omdb` kann der
+lesen. Mit `[p]set api remove tmdb`, `[p]set api remove omdb` oder
+`[p]set api remove movieofthenight` kann der
 Bot-Owner den jeweiligen Dienst für alle Cogs entfernen. Der nächste Abruf
 verwendet die aktuelle Konfiguration. Weitere Hinweise in der
 [Movies-Anleitung](docs/MOVIES.md).

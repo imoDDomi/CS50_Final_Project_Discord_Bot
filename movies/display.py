@@ -7,6 +7,7 @@ from typing import Literal
 
 import discord
 
+from .availability import COUNTRIES
 from .catalog import Movie
 
 NO_PINGS = discord.AllowedMentions.none()
@@ -14,7 +15,7 @@ TMDB_LOGO = (
     "https://www.themoviedb.org/assets/apple-touch-icon-"
     "57ed4b3b0450fd5e9a0c20f34e814b82adaa1085c79bdde2f00ca8787b63d2c4.png"
 )
-CREDIT = "Filmdaten von TMDB  •  Anbieter von JustWatch  •  IMDb über OMDb"
+CREDIT = "TMDB  •  JustWatch  •  IMDb über OMDb  •  Tonspuren von Movie of the Night"
 COLOUR = 0x22BBAD
 MAX_EMBEDS = 10
 MAX_DESCRIPTION = 4096
@@ -32,7 +33,10 @@ def credits() -> discord.Embed:
         description=(
             "[TMDB](https://www.themoviedb.org/) liefert Filmdaten, Poster und Trailerlinks.\n"
             "This product uses the TMDB API but is not endorsed or certified by TMDB.\n\n"
-            "Die Plattformen stammen von [JustWatch](https://www.justwatch.com/de) über TMDB.\n"
+            "Deutsche Anbieter von [JustWatch](https://www.justwatch.com/de) über TMDB.\n"
+            "Auslandsangebote und deutscher Ton von "
+            "[Movie of the Night](https://www.movieofthenight.com/about/api). "
+            "Der Zugriff aus Deutschland kann eingeschränkt sein.\n"
             "IMDb-Bewertungen stammen von [OMDb](https://www.omdbapi.com/) "
             "([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)). "
             "Die Anzeige verwendet das deutsche Dezimalkomma."
@@ -55,6 +59,13 @@ def _title(movie: Movie) -> str:
     return f"{title} ({movie.year})" if movie.year.isdigit() else title
 
 
+def _index(movie: Movie) -> str:
+    title = _text(_title(movie))
+    if movie.audio:
+        title += " · 🔊 " + " ".join(COUNTRIES[code][0] for code, _ in movie.audio)
+    return title
+
+
 def _facts(movie: Movie, *, linked: bool, compact: bool) -> str:
     stars = f"IMDb {movie.rating.replace('.', ',')}/10" if movie.rating else "IMDb –"
     if linked and movie.imdb_id:
@@ -72,12 +83,29 @@ def _facts(movie: Movie, *, linked: bool, compact: bool) -> str:
 
 
 def _offers(movie: Movie, *, plain=False) -> str:
-    if not movie.platforms:
+    if not movie.platforms and not movie.audio:
         return "Für Deutschland ist aktuell kein Anbieter gelistet."
     lines = []
+    if movie.audio:
+        lines.append("🇩🇪 Deutschland" if movie.platforms else "🇩🇪 Kein Anbieter bei TMDB gelistet")
     for label, names in movie.platforms:
         providers = " · ".join(names)
         lines.append(f"{label}  {providers}" if plain else f"**{label}**  {_text(providers)}")
+    if movie.audio:
+        label = "Deutsche Tonspur bestätigt"
+        lines.append(label if plain else f"🔊 **{label}**")
+        markets = {}
+        for region, names in movie.audio:
+            markets.setdefault(names, []).append(COUNTRIES[region])
+        for names, countries in markets.items():
+            providers = " · ".join(names)
+            if plain:
+                regions = ", ".join(country for _, country in countries)
+                lines.append(f"{regions}  {providers}")
+            else:
+                regions = " · ".join(f"{flag} **{country}**" for flag, country in countries)
+                separator = "\n" if len(countries) > 1 else "  "
+                lines.append(regions + separator + _text(providers))
     return "\n".join(lines)
 
 
@@ -86,7 +114,10 @@ def _links(movie: Movie) -> list[tuple[str, str]]:
     if movie.trailer:
         lang, key = movie.trailer
         links.append((f"▶ Trailer {lang}", f"https://youtu.be/{key}"))
-    links.append(("Angebote", f"https://www.themoviedb.org/movie/{movie.id}/watch?locale=DE"))
+    label = f"Angebote {movie.region}" if movie.audio else "Angebote"
+    links.append(
+        (label, f"https://www.themoviedb.org/movie/{movie.id}/watch?locale={movie.region}")
+    )
     return links
 
 
@@ -97,10 +128,11 @@ def _body(movie: Movie, *, compact=False, links: Literal["all", "trailer", "none
     if compact:
         title = f"**{_text(_title(movie))}**"
         if movie.digital:
-            title += f" · {movie.digital:%d.%m.%Y}"
+            region = f"{movie.region} " if movie.audio else ""
+            title += f" · {region}{movie.digital:%d.%m.%Y}"
         lines = [title, " · ".join(lines)]
     elif movie.digital:
-        lines.append(f"Digitalstart in Deutschland am {movie.digital:%d.%m.%Y}")
+        lines.append(f"Digitalstart · {COUNTRIES[movie.region][1]} · {movie.digital:%d.%m.%Y}")
     lines.append(_offers(movie))
     if links == "all":
         lines.append(" · ".join(f"[{label}]({url})" for label, url in _links(movie)))
@@ -160,14 +192,14 @@ def _grouped(entries: Iterable[str], separator="\n\n") -> list[discord.Embed]:
 
 def _full_list(heading: str, movies: tuple[Movie, ...]) -> discord.File:
     sections = [
-        heading + " · Deutschland",
+        heading,
         CREDIT,
         "OMDb · https://www.omdbapi.com/ · CC BY-NC 4.0 · https://creativecommons.org/licenses/by-nc/4.0/",
     ]
     for number, movie in enumerate(movies, 1):
         lines = [f"{number}. {_title(movie)}", _facts(movie, linked=False, compact=True)]
         if movie.digital:
-            lines.append(f"Digitalstart am {movie.digital:%d.%m.%Y}")
+            lines.append(f"Digitalstart · {COUNTRIES[movie.region][1]} · {movie.digital:%d.%m.%Y}")
         if movie.genres:
             lines.append(", ".join(movie.genres))
         lines.append(_offers(movie, plain=True))
@@ -182,8 +214,11 @@ def film_list(heading: str, movies: tuple[Movie, ...], *, attach_files: bool) ->
     """Build one post, reducing detail before ever dropping a film from the overview."""
     count = len(movies)
     summary = "1 Film" if count == 1 else f"{count} Filme"
+    scope = "Deutschland"
+    if any(m.audio for m in movies):
+        scope = "Deutschland · 🔊 Ausland mit deutschem Ton"
     payload = {
-        "content": f"## 🎬 {heading}\nDeutschland  ·  {summary}",
+        "content": f"## 🎬 {heading}\n{scope}  ·  {summary}",
         "allowed_mentions": NO_PINGS,
     }
     embeds = _cards(movies) or _grouped(_body(m, compact=True) for m in movies)
@@ -192,6 +227,7 @@ def film_list(heading: str, movies: tuple[Movie, ...], *, attach_files: bool) ->
             _grouped(_body(m, compact=True, links="trailer") for m in movies)
             or _grouped(_body(m, compact=True, links="none") for m in movies)
             or _grouped(f"**{_text(_title(m))}**\n{_offers(m)}" for m in movies)
+            or _grouped((_index(m) for m in movies), separator="\n")
             or _grouped((_text(_title(m)) for m in movies), separator="\n")
             or _grouped((_text(m.title) for m in movies), separator="\n")
         )

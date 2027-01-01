@@ -30,8 +30,29 @@ def can_post(channel, member):
     return perms.view_channel and perms.send_messages and perms.embed_links
 
 
+def release_window(settings, day):
+    """Include late listings but skip every film already announced, even earlier today."""
+    first = max(day - WEEK, date.fromisoformat(settings["started"]))
+    history = {
+        stamp: ids
+        for stamp, ids in settings["history"].items()
+        if first.isoformat() <= stamp <= day.isoformat()
+    }
+    return first, history
+
+
+async def new_releases(catalog, first, day, history):
+    previous = frozenset(mid for ids in history.values() for mid in ids)
+    return await catalog.releases(first, day, force=True, exclude=previous)
+
+
+def notice(catalog, *, search=False):
+    warning = catalog.availability.warning if search else catalog.warning
+    return f"\n⚠️ {warning}" if warning else ""
+
+
 class Movies(commands.Cog):
-    """Digitalstarts und Plattformen in Deutschland. Tagesposts sind anfangs aus.
+    """Digitalstarts in Deutschland und Auslandsangebote mit deutscher Tonspur.
 
     Quellen und Datenschutz unter [p]movies credits und
     <https://github.com/imoDDomi/CS50_Final_Project_Discord_Bot/blob/main/docs/MOVIES.md>
@@ -41,6 +62,7 @@ class Movies(commands.Cog):
         self.bot = bot
         self.config = Config.get_conf(self, identifier=816629615673486, force_registration=True)
         self.config.register_guild(channel_id=None, started=None, history={}, message_id=None)
+        self.config.register_global(audio_misses={})
         self._catalog = None
         self._status = {}
         self._publish = asyncio.Lock()
@@ -70,7 +92,7 @@ class Movies(commands.Cog):
                 "TMDB fehlt. Der Bot-Owner kann den Zugang per DM mit `set api tmdb` einrichten."
             )
         if self._catalog is None or self._catalog.keys != keys:
-            self._catalog = Catalog(self.session, keys)
+            self._catalog = Catalog(self.session, keys, audio_misses=self.config.audio_misses)
         return self._catalog
 
     async def _daily(self, guild):
@@ -87,21 +109,15 @@ class Movies(commands.Cog):
             if key in settings["history"]:
                 return "Die heutige Prüfung wurde bereits gestartet."
 
-            first = max(day - WEEK, date.fromisoformat(settings["started"]))
-            history = {
-                stamp: ids
-                for stamp, ids in settings["history"].items()
-                if first.isoformat() <= stamp < key
-            }
+            first, history = release_window(settings, day)
             # Claim the day before any network call, even if it fails or finds no films.
             history[key] = []
             await config.history.set(history)
 
         catalog = await self._api()
-        previous = frozenset(mid for ids in history.values() for mid in ids)
-        edition = await catalog.releases(first, day, force=True, exclude=previous)
+        edition = await new_releases(catalog, first, day, history)
         if not edition:
-            return "Keine neuen Digitalstarts mit Anbietern gefunden."
+            return "Keine neuen Digitalstarts mit Anbietern gefunden." + notice(catalog)
 
         async with self._publish:
             # Settings, day and permissions can change while TMDB is responding.
@@ -123,7 +139,7 @@ class Movies(commands.Cog):
             message = await channel.send(**payload)
             history[key] = sorted({m.id for m in edition})
             await config.set(dict(state, history=history, message_id=message.id))
-            return "Tagespost gesendet."
+            return "Tagespost gesendet." + notice(catalog)
 
     async def _check(self, guild):
         try:
@@ -140,6 +156,7 @@ class Movies(commands.Cog):
             log.warning("Filmprüfung fehlgeschlagen (%s).", type(exc).__name__)
             result = "Filmprüfung fehlgeschlagen. Bitte später erneut versuchen."
         self._status[guild.id] = f"{datetime.now(BERLIN):%d.%m. %H:%M} Uhr · {result}"
+        log.info("Tägliche Filmprüfung · %s", result)
         return result
 
     @tasks.loop(time=CHECK_TIME)
@@ -157,7 +174,7 @@ class Movies(commands.Cog):
     async def _ready(self):
         await self.bot.wait_until_red_ready()
 
-    async def _show(self, ctx, *, days=1, query=None, preview=False):
+    async def _show(self, ctx, *, days=1, query=None, preview=False, daily=False):
         permissions = ctx.channel.permissions_for(ctx.me)
         if not permissions.embed_links:
             await ctx.send("Für die Filmliste brauche ich „Links einbetten“.")
@@ -169,6 +186,16 @@ class Movies(commands.Cog):
                 if query:
                     films = await catalog.search(query)
                     title = "Filmsuche"
+                elif daily:
+                    settings = await self.config.guild(ctx.guild).all()
+                    if not settings["channel_id"] or not settings["started"]:
+                        await ctx.send(
+                            "Kein Tagespost eingerichtet. Nutze `movies test` für die Wochenliste."
+                        )
+                        return
+                    first, history = release_window(settings, day)
+                    films = await new_releases(catalog, first, day, history)
+                    title = f"Vorschau · 15:00 Uhr · {day:%d.%m.%Y}"
                 else:
                     first = day - timedelta(days=days - 1)
                     films = await catalog.releases(first, day)
@@ -186,24 +213,26 @@ class Movies(commands.Cog):
             )
             return
         if not films:
-            await ctx.send(
-                "Kein Film gefunden."
-                if query
-                else "Keine Digitalstarts mit Anbietern in diesem Zeitraum."
-            )
+            reason = "Keine Digitalstarts mit Anbietern in diesem Zeitraum."
+            if query:
+                reason = "Kein Film gefunden."
+            elif daily:
+                reason = "Aktuell keine neuen Digitalstarts für den Tagespost."
+            await ctx.send(reason + notice(catalog, search=bool(query)))
             return
         try:
             payload = film_list(title, films, attach_files=permissions.attach_files)
         except AttachmentRequired as exc:
             await ctx.send(str(exc))
             return
+        payload["content"] += notice(catalog, search=bool(query))
         await ctx.send(**payload)
 
     @commands.group(invoke_without_command=True)
     @commands.guild_only()
     @commands.cooldown(1, 10, commands.BucketType.user)
     async def movies(self, ctx):
-        """Zeigt heutige Digitalstarts in Deutschland mit allen gemeldeten Plattformen."""
+        """Zeigt heutige Digitalstarts in Deutschland und im Ausland mit deutschem Ton."""
         await self._show(ctx)
 
     @movies.command(name="week")
@@ -217,6 +246,14 @@ class Movies(commands.Cog):
     async def movies_test(self, ctx):
         """Zeigt die vollständige Wochenliste als Vorschau ohne Tagespost."""
         await self._show(ctx, days=7, preview=True)
+
+    @movies.command(name="preview")
+    @commands.has_permissions(manage_guild=True)
+    @commands.cooldown(1, 60, commands.BucketType.guild)
+    @commands.max_concurrency(1, per=commands.BucketType.guild)
+    async def movies_preview(self, ctx):
+        """Prüft wie um 15 Uhr im aktuellen Kanal. Ändert den Tagespost und Verlauf nicht."""
+        await self._show(ctx, daily=True)
 
     @movies.command(name="search")
     @commands.cooldown(1, 10, commands.BucketType.user)
@@ -243,11 +280,15 @@ class Movies(commands.Cog):
         )
         tmdb = "eingerichtet" if keys.token or keys.api_key else "fehlt"
         omdb = "eingerichtet" if keys.omdb else "fehlt (optional)"
-        if self._catalog and self._catalog.keys == keys and self._catalog.omdb_failed:
-            omdb = "Abruf fehlgeschlagen. Zugang oder Kontingent prüfen."
+        audio = "eingerichtet" if keys.movieofthenight or keys.rapidapi else "aus · nur Deutschland"
+        if self._catalog and self._catalog.keys == keys:
+            if self._catalog.omdb_failed:
+                omdb = "Abruf fehlgeschlagen. Zugang oder Kontingent prüfen."
+            audio = self._catalog.availability.status
         status = self._status.get(ctx.guild.id, "Seit dem Laden noch keine Prüfung.")
         await ctx.send(
-            f"**Tagespost** · {target}\n**TMDB** · {tmdb}  |  **OMDb** · {omdb}\n{status}",
+            f"**Tagespost** · {target}\n**TMDB** · {tmdb}  |  **OMDb** · {omdb}\n"
+            f"**Movie of the Night** · {audio}\n{status}",
             allowed_mentions=NO_PINGS,
         )
 

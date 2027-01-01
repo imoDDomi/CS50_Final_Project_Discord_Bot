@@ -74,8 +74,13 @@ Betreiber der konkreten Bot-Instanz.
   verlinkt auf TMDB, verweist auf die Poster beim Bilddienst von TMDB und
   nennt die Quellen im Bot unter `[p]movies credits`. Erhalte diese Hinweise
   und die [Quellen in der Anleitung](docs/MOVIES.md#quellen-und-nutzung).
-- Die Plattformliste stammt von **JustWatch** über [TMDB Watch Providers](https://developer.themoviedb.org/reference/movie-watch-providers).
+- Die deutsche Plattformliste stammt von **JustWatch** über [TMDB Watch Providers](https://developer.themoviedb.org/reference/movie-watch-providers).
   Die geforderte Nennung von JustWatch steht in der Filmliste und im optionalen Textanhang.
+- Auslandsangebote und Tonspuren stammen optional von der
+  [Streaming Availability API von Movie of the Night](https://www.movieofthenight.com/about/api).
+  Prüfe die Bedingungen und das Kontingent deines
+  [Direktzugangs oder RapidAPI-Abos](https://docs.movieofthenight.com/guide/authentication).
+  Movies nennt die Quelle im Bot und im Textanhang.
 - IMDb-Bewertungen stammen aus der [OMDb API](https://www.omdbapi.com/).
   OMDb nennt [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)
   und beschränkt die Nutzung in seinen [Bedingungen](https://www.omdbapi.com/legal.htm).

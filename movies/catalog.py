@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""German digital releases from TMDB, availability from JustWatch and ratings via OMDb."""
+"""Regional digital releases from TMDB with availability, audio and IMDb ratings."""
 
 import asyncio
 import re
@@ -8,6 +8,8 @@ from datetime import date
 from time import monotonic
 
 import aiohttp
+
+from .availability import FOREIGN, Audio, Availability
 
 TMDB = "https://api.themoviedb.org/3"
 OMDB = "https://www.omdbapi.com/"
@@ -38,6 +40,8 @@ class Movie:
     imdb_id: str = ""
     rating: str = ""
     trailer: tuple[str, str] | None = None
+    region: str = "DE"
+    audio: Audio = ()
 
 
 def platforms(offers: dict) -> tuple[tuple[str, tuple[str, ...]], ...]:
@@ -77,15 +81,18 @@ def trailer(videos: dict) -> tuple[str, str] | None:
     return None
 
 
-def parse_movie(data: dict) -> Movie:
-    dates = [
+def release_dates(data: dict, region: str) -> list:
+    return [
         entry
         for country in data["release_dates"]["results"]
-        if country.get("iso_3166_1") == "DE"
+        if country.get("iso_3166_1") == region
         for entry in country["release_dates"]
     ]
+
+
+def premiere(dates: list) -> date | None:
     # A later digital release (e.g. at another service) must not repeat a premiere.
-    digital = min(
+    return min(
         (
             date.fromisoformat(d["release_date"][:10])
             for d in dates
@@ -93,6 +100,10 @@ def parse_movie(data: dict) -> Movie:
         ),
         default=None,
     )
+
+
+def parse_movie(data: dict) -> Movie:
+    dates = release_dates(data, "DE")
     fsk = next(
         (
             d["certification"]
@@ -108,7 +119,7 @@ def parse_movie(data: dict) -> Movie:
         id=int(data["id"]),
         title=data.get("title") or data["original_title"],
         year=(data.get("release_date") or "")[:4],
-        digital=digital,
+        digital=premiere(dates),
         platforms=platforms(offers),
         runtime=data.get("runtime"),
         genres=tuple(g["name"] for g in data.get("genres", []) if g.get("name")),
@@ -124,20 +135,34 @@ class Keys:
     token: str
     api_key: str
     omdb: str
+    movieofthenight: str = ""
+    rapidapi: str = ""
 
     @classmethod
     async def read(cls, bot):
         tmdb = await bot.get_shared_api_tokens("tmdb")
         omdb = await bot.get_shared_api_tokens("omdb")
-        return cls(tmdb.get("token", ""), tmdb.get("api_key", ""), omdb.get("api_key", ""))
+        audio = await bot.get_shared_api_tokens("movieofthenight")
+        return cls(
+            tmdb.get("token", ""),
+            tmdb.get("api_key", ""),
+            omdb.get("api_key", ""),
+            audio.get("api_key", ""),
+            audio.get("rapidapi_key", ""),
+        )
 
 
 class Catalog:
     """One per bot and set of keys. Guilds share a short-lived release snapshot."""
 
-    def __init__(self, session: aiohttp.ClientSession, keys: Keys):
+    def __init__(self, session: aiohttp.ClientSession, keys: Keys, *, audio_misses=None):
         self.session = session
         self.keys = keys
+        self.availability = Availability(
+            session, keys.movieofthenight, keys.rapidapi, store=audio_misses
+        )
+        self._missing_regions = set()
+        self._missing_details = False
         self._lock = asyncio.Lock()
         self._requests = asyncio.Semaphore(4)
         self._snapshot = ()
@@ -150,6 +175,16 @@ class Catalog:
     @property
     def omdb_failed(self):
         return monotonic() < self._omdb_retry
+
+    @property
+    def warning(self) -> str:
+        if self.availability.warning:
+            return f"Ausland unvollständig · Movie of the Night · {self.availability.warning}"
+        if self._missing_regions:
+            return "TMDB-Abfrage unvollständig für " + ", ".join(sorted(self._missing_regions))
+        if self._missing_details:
+            return "Einzelne Filme konnten bei TMDB nicht geprüft werden."
+        return ""
 
     async def _get(self, path: str, **params) -> dict:
         headers = {}
@@ -209,6 +244,36 @@ class Catalog:
         self._ratings[imdb_id] = (now + (86400 if rating else 3600), rating)
         return rating
 
+    async def _match(self, movie: Movie, data: dict, period) -> Movie | None:
+        if not period:
+            return replace(movie, audio=await self.availability.lookup(movie.id))
+
+        first, last = period
+        starts = {}
+        if movie.platforms and movie.digital and first <= movie.digital <= last:
+            starts["DE"] = movie.digital
+        if self.availability.enabled:
+            for region in FOREIGN:
+                digital = premiere(release_dates(data, region))
+                if digital and first <= digital <= last:
+                    starts[region] = digital
+        if not starts:
+            return None
+
+        providers = data["watch/providers"].get("results") or {}
+        # Always revisit release-day misses at the next daily run. Older, unlisted
+        # titles can wait a little longer unless a new regional provider appears.
+        unlisted = starts.keys().isdisjoint(providers) and max(starts.values()) < last
+        audio = await self.availability.lookup(movie.id, unlisted_release=unlisted)
+        # A German audio track in Canada cannot qualify a US digital release.
+        eligible = {"DE", *(code for code, _ in audio)}
+        matches = [region for region in starts if region in eligible]
+        if not matches:
+            return None
+        # Prefer the most recent premiere. DE wins ties by insertion order.
+        region = max(matches, key=starts.__getitem__)
+        return replace(movie, digital=starts[region], region=region, audio=audio)
+
     async def _details(self, movie_id, period) -> Movie | None:
         data = await self._get(
             f"/movie/{movie_id}", append_to_response="release_dates,watch/providers,videos"
@@ -220,10 +285,8 @@ class Catalog:
             if not isinstance(data.get(endpoint), dict) or "results" not in data[endpoint]:
                 result = await self._get(f"/movie/{movie_id}/{endpoint}")
                 data[endpoint] = result or {"results": []}
-        movie = parse_movie(data)
-        if period and not (
-            movie.platforms and movie.digital and period[0] <= movie.digital <= period[1]
-        ):
+        movie = await self._match(parse_movie(data), data, period)
+        if movie is None:
             return None
         if not movie.trailer:
             try:
@@ -234,9 +297,19 @@ class Catalog:
         return replace(movie, rating=await self._rating(movie.imdb_id))
 
     async def _movies(self, ids, period=None) -> tuple[Movie, ...]:
+        async def fetch(mid):
+            try:
+                return await self._details(mid, period)
+            except (CatalogError, ValueError, TypeError, KeyError, AttributeError):
+                if period is None:
+                    raise
+                # One unavailable release must not suppress all other premieres today.
+                self._missing_details = True
+                return None
+
         items = []
         for i in range(0, len(ids), 4):
-            batch = await asyncio.gather(*(self._details(mid, period) for mid in ids[i : i + 4]))
+            batch = await asyncio.gather(*(fetch(mid) for mid in ids[i : i + 4]))
             items.extend(movie for movie in batch if movie)
         return tuple(items)
 
@@ -244,6 +317,25 @@ class Catalog:
         data = await self._get("/search/movie", query=query, include_adult="false", region="DE")
         ids = [int(item["id"]) for item in data["results"] if not item.get("adult")]
         return await self._movies(ids[:5])
+
+    async def _discover(self, region: str, first: date, today: date) -> list[int]:
+        params = {
+            "region": region,
+            "with_release_type": 4,
+            "include_adult": "false",
+            "release_date.gte": first.isoformat(),
+            "release_date.lte": today.isoformat(),
+        }
+        # JustWatch supplies the German offers. Foreign offers are verified separately.
+        if region == "DE":
+            params.update(watch_region=region, with_watch_monetization_types="|".join(OFFERS))
+        ids = []
+        for page in range(1, 501):
+            data = await self._get("/discover/movie", page=page, **params)
+            ids.extend(int(item["id"]) for item in data["results"] if not item.get("adult"))
+            if page >= data["total_pages"]:
+                break
+        return ids
 
     async def releases(
         self, first: date, today: date, *, force=False, exclude: frozenset[int] = frozenset()
@@ -260,35 +352,25 @@ class Catalog:
                 return tuple(
                     m for m in self._snapshot if first <= m.digital and m.id not in exclude
                 )
-            ids = {}
-            page = 1
-            while True:
-                data = await self._get(
-                    "/discover/movie",
-                    region="DE",
-                    watch_region="DE",
-                    with_release_type=4,
-                    with_watch_monetization_types="|".join(OFFERS),
-                    include_adult="false",
-                    page=page,
-                    **{
-                        "release_date.gte": first.isoformat(),
-                        "release_date.lte": today.isoformat(),
-                    },
-                )
-                for item in data["results"]:
-                    if not item.get("adult"):
-                        ids[int(item["id"])] = None
-                if page >= data["total_pages"] or page >= 500:
-                    break
-                page += 1
+            self._missing_regions.clear()
+            self._missing_details = False
+            ids = dict.fromkeys(await self._discover("DE", first, today))
+            if self.availability.enabled and not self.availability.blocked:
+                for region in FOREIGN:
+                    try:
+                        ids.update(dict.fromkeys(await self._discover(region, first, today)))
+                    except (CatalogError, KeyError, TypeError, ValueError):
+                        self._missing_regions.add(region)
             # Automated checks need no detail, trailer or rating calls for past editions.
             # A manual week view or a different guild must still get the full result.
-            movies = await self._movies([mid for mid in ids if mid not in exclude], (first, today))
+            async with self.availability.release_cache():
+                movies = await self._movies(
+                    [mid for mid in ids if mid not in exclude], (first, today)
+                )
             self._skipped = exclude.intersection(ids)
             self._snapshot = tuple(
                 sorted(movies, key=lambda m: (-m.digital.toordinal(), m.title.casefold(), m.id))
             )
             self._range = first, today
-            self._expires = monotonic() + 900
+            self._expires = monotonic() + self.availability.valid_for(ids)
             return self._snapshot

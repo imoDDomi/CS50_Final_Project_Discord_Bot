@@ -358,7 +358,8 @@ def bot_setup(monkeypatch):
     guild.get_channel.side_effect = lambda cid: channel if cid == channel.id else None
     ctx = Mock(guild=guild, channel=channel, send=AsyncMock(), typing=nullcontext)
     cog = movies.Movies(bot)
-    api = Mock(releases=AsyncMock(return_value=(MOVIE,)))
+    api = Mock(releases=AsyncMock(return_value=(MOVIE,)), warning="")
+    api.availability.warning = ""
     return SimpleNamespace(cog=cog, ctx=ctx, channel=channel, api=api, state=state)
 
 
@@ -529,3 +530,83 @@ async def test_existing_post_from_hourly_version_is_never_replaced(bot_setup):
     s.api.releases.assert_not_awaited()
     s.channel.send.assert_not_awaited()
     s.channel.get_partial_message.assert_not_called()
+
+
+async def test_daily_preview_refreshes_without_claiming_a_post_or_losing_history(bot_setup):
+    s = bot_setup
+    await activate(s)
+    first = DAY - timedelta(days=2)
+    s.state.update(started=first.isoformat(), history={first.isoformat(): [22]})
+    s.cog._status[s.ctx.guild.id] = "Vorheriger Lauf"
+    await s.cog.movies_preview.callback(s.cog, s.ctx)
+    assert "15:00" in s.ctx.send.await_args.kwargs["content"]
+    s.api.releases.assert_awaited_once_with(first, DAY, force=True, exclude=frozenset({22}))
+    assert s.state["history"] == {first.isoformat(): [22]} and not s.state["message_id"]
+    assert s.cog._status[s.ctx.guild.id] == "Vorheriger Lauf"
+    s.channel.send.assert_not_awaited()
+    await s.cog._daily(s.ctx.guild)
+    s.channel.send.assert_awaited_once()
+    assert s.api.releases.await_args_list[0] == s.api.releases.await_args_list[1]
+    s.api.releases.return_value = ()
+    await s.cog.movies_preview.callback(s.cog, s.ctx)
+    s.api.releases.assert_awaited_with(first, DAY, force=True, exclude=frozenset({22, 42}))
+    assert "keine neuen" in s.ctx.send.await_args.args[0]
+    assert s.state["history"][DAY.isoformat()] == [42]
+    s.channel.send.assert_awaited_once()
+
+
+async def test_status_shows_movie_of_the_night_without_sending_a_request_or_leaking_tokens(
+    bot_setup,
+):
+    s = bot_setup
+    tokens = {"tmdb": {"token": "private-tmdb"}, "movieofthenight": {"api_key": "private-audio"}}
+    s.cog.bot.get_shared_api_tokens.side_effect = lambda name: tokens.get(name, {})
+    s.cog.session = Mock()
+    await s.cog._api()
+    await s.cog.movies_status.callback(s.cog, s.ctx)
+    text = s.ctx.send.await_args.args[0]
+    assert "Movie of the Night** · eingerichtet" in text
+    assert "private" not in text
+    del tokens["movieofthenight"]
+    await s.cog.movies_status.callback(s.cog, s.ctx)
+    assert "nur Deutschland" in s.ctx.send.await_args.args[0]
+    s.cog.session.get.assert_not_called()
+
+
+async def test_preview_requires_enabled_schedule_and_partial_results_are_visible(bot_setup):
+    s = bot_setup
+    s.cog._api = AsyncMock(return_value=s.api)
+    await s.cog.movies_preview.callback(s.cog, s.ctx)
+    assert "Kein Tagespost" in s.ctx.send.await_args.args[0]
+    s.api.releases.assert_not_awaited()
+    await activate(s)
+    s.api.warning = "Ausland unvollständig"
+    await s.cog.movies_preview.callback(s.cog, s.ctx)
+    assert s.api.warning in s.ctx.send.await_args.kwargs["content"]
+    await s.cog._check(s.ctx.guild)
+    s.channel.send.assert_awaited_once()
+    assert s.api.warning in s.cog._status[s.ctx.guild.id]
+
+
+def test_search_and_long_lists_display_audio_country_on_matching_offers_only():
+    audio = (("US", ("Testdienst", "Kino (über Filmclub)")), ("AT", ("Mediathek",)))
+    international = replace(MOVIE, region="US", platforms=(), audio=audio)
+    payload = film_list("Test", (international,), attach_files=True)
+    text = assert_one_post(payload)
+    assert "Ausland" in payload["content"]
+    assert "Digitalstart · USA · 31.12.2026" in text
+    assert "🇺🇸 **USA**  Testdienst · Kino (über Filmclub)" in text
+    assert "🇦🇹 **Österreich**  Mediathek" in text
+    assert "Kein Anbieter bei TMDB" in text and "locale=US" in text
+    assert "Deutsche Tonspur bestätigt" in text and "Movie of the Night" in text
+    combined = tuple(replace(movie, audio=audio) for movie in films(45))
+    payload = film_list("Test", combined, attach_files=True)
+    assert "🇺🇸" in assert_one_post(payload)
+    full = payload["file"].fp.read().decode("utf-8")
+    assert full.count("Deutsche Tonspur bestätigt") == 45
+    assert full.count("USA  Testdienst") == 45 and full.count("Österreich  Mediathek") == 45
+    assert "Movie of the Night" in full and "Movie of the Night" in credits().description
+    shared = replace(international, audio=(("US", ("Filmclub",)), ("CA", ("Filmclub",))))
+    text = assert_one_post(film_list("Test", (shared,), attach_files=False))
+    assert "🇺🇸 **USA** · 🇨🇦 **Kanada**" in text
+    assert text.count("Filmclub") == 1

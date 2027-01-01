@@ -1,6 +1,6 @@
 {
     "author": ["Dominik Polo"],
-    "short": "Spielausgaben, deutsche Digitalstarts und Reddit-Links für Red.",
+    "short": "Spielausgaben, internationale Digitalstarts und Reddit-Links für Red.",
     "description": "Drei unabhängig ladbare Cogs für Red-DiscordBot. Expenses, Movies und Memes lassen sich einzeln einrichten.",
     "install_msg": "Siehe README für Einrichtung, Kanalrechte und Hinweise zu den genutzten Diensten."
 }

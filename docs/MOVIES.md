@@ -1,10 +1,23 @@
 # Movies für Red-DiscordBot
 
-Movies prüft **täglich um 15:00 Uhr Berliner Zeit** auf neue Digitalstarts in
-Deutschland. Ein Film erscheint in der Liste, wenn TMDB einen deutschen
-Digitalstart und JustWatch über TMDB mindestens ein Angebot für Deutschland
-meldet. Die Liste enthält alle gemeldeten Plattformen. Preise und Tonspuren
-spielen keine Rolle.
+Movies prüft **täglich um 15:00 Uhr Berliner Zeit** auf neue Digitalstarts.
+Für Deutschland braucht der Bot ein deutsches Digitaldatum bei TMDB und
+mindestens ein deutsches Angebot von JustWatch über TMDB. Die Liste enthält
+alle dort gemeldeten Plattformen, unabhängig von der Tonspur.
+
+Mit einem Schlüssel für **Movie of the Night** berücksichtigt Movies auch
+Österreich, die Schweiz, die USA, Großbritannien, Kanada und Australien.
+Ein Film kann so bereits vor seinem Deutschlandstart erscheinen. Dafür
+müssen zwei Angaben im selben Land zusammenpassen.
+
+1. TMDB meldet dort den ersten Digitalstart im Prüfzeitraum.
+2. Movie of the Night führt dort mindestens ein aktuell verfügbares Angebot
+   mit deutscher Audiospur. Untertitel, Originalsprache oder ein deutscher
+   Trailer reichen dafür nicht aus.
+
+Der Bot nennt im Ausland nur die Anbieter mit bestätigter deutscher Tonspur.
+Ein US-Angebot kann trotz deutscher Tonspur für ein deutsches Konto gesperrt sein.
+Preise werden in keinem Land angezeigt.
 
 ## So sieht eine Filmkarte aus
 
@@ -13,19 +26,20 @@ spielen keine Rolle.
 > **Sternenwind (2026)**<br>
 > ⭐ IMDb 7,5/10 · 2 Std. 08 Min. · FSK 12<br>
 > Drama · Abenteuer<br>
-> Digitalstart in Deutschland am 31.12.2026
+> Digitalstart · USA · 31.12.2026
 >
-> **Abo** Filmclub · Filmplus<br>
-> **Kostenlos** Mediathek<br>
-> **Leihe & Kauf** Filmshop
+> 🇩🇪 Kein Anbieter bei TMDB gelistet<br>
+> 🔊 **Deutsche Tonspur bestätigt**<br>
+> 🇺🇸 **USA**  Filmclub · Filmplus (über Filmshop)
 >
-> ▶ Trailer DE · Angebote ansehen
+> ▶ Trailer DE · Angebote US
 
 Fiktives Beispiel. Im Bot sind Filmtitel, IMDb, Trailer und Angebotsübersicht
-verlinkt, sofern vorhanden. Die Angebotsübersicht führt zur deutschen
-Anbieterseite des Films bei TMDB. Dort findest du die weiterführenden Links.
-Ein Anbieter mit identischen Leih- und Kaufmöglichkeiten erscheint einmal
-unter **Leihe & Kauf**. Eigene Zusatzabos bleiben separat erkennbar.
+verlinkt, sofern vorhanden. Der Angebotslink verweist auf die regionale
+Anbieterseite bei TMDB. Die dortige Liste kann von Movie of the Night
+abweichen. Bei identischen Plattformen fasst der Bot mehrere Länder zusammen.
+In Deutschland erscheint ein Anbieter mit identischen Leih- und Kaufmöglichkeiten
+einmal unter **Leihe & Kauf**. Eigene Zusatzabos bleiben separat erkennbar.
 
 ## Alle Filme in einer Nachricht
 
@@ -66,12 +80,19 @@ unverändert. Auf der getesteten Red-Installation ist kein zusätzliches
    **`[p]set api omdb`** ein zweites Formular. Gib dort `api_key DEIN_SCHLÜSSEL`
    ein. Bei fehlendem Zugang, einem Fehler oder noch fehlender Bewertung
    steht auf der Karte „IMDb –“.
-4. Erlaube dem Bot im Zielkanal **Kanal ansehen**, **Nachrichten senden**,
+4. Für Auslandsstarts optional den Schlüssel der
+   [Streaming Availability API](https://developers.movieofthenight.com/)
+   per DM über **`[p]set api movieofthenight`** hinterlegen. Im Formular für
+   den Direktzugang `api_key DEIN_SCHLÜSSEL` eintragen. Kommt der Schlüssel
+   von RapidAPI, verwende stattdessen `rapidapi_key DEIN_SCHLÜSSEL`.
+   Sind beide vorhanden, verwendet der Bot den Direktzugang. Er sendet
+   jeden Schlüssel ausschließlich an den [zugehörigen API-Host](https://docs.movieofthenight.com/guide/authentication).
+5. Erlaube dem Bot im Zielkanal **Kanal ansehen**, **Nachrichten senden**,
    **Links einbetten** und für lange Listen **Dateien anhängen**.
    Teste im Server mit `[p]movies test` oder
    `[p]movies search Dune`. Der Bot übernimmt geänderte Schlüssel ab der
    nächsten Anfrage. Es ist kein Reload nötig.
-5. Mit **`[p]movies setchannel #bot`** aktivierst du die tägliche Nachricht.
+6. Mit **`[p]movies setchannel #bot`** aktivierst du die tägliche Nachricht.
    Ersetze `#bot` durch deinen Kanal. Die erste Prüfung startet beim nächsten
    Termin um 15:00 Uhr.
 
@@ -86,15 +107,25 @@ ein. Ein GitHub-Secret oder ein Zugang für den Runner ist dafür unnötig.
 | `[p]movies week` | Letzte sieben Kalendertage einschließlich heute |
 | `[p]movies search Dune` | Bis zu fünf passende Filme, auch ältere Titel und Filme ohne gemeldeten Anbieter |
 | `[p]movies test` | Vorschau der vollständigen Wochenliste im Aufrufkanal |
+| `[p]movies preview` | Abruf wie um 15 Uhr, nur bisher ungemeldete Filme, ohne Eintrag im Sendeverlauf |
 | `[p]movies status` | Zielkanal, Zeitplan, API-Konfiguration und letzte Prüfung seit dem Laden |
 | `[p]movies credits` | Quellen und Lizenzhinweise |
 | `[p]movies setchannel #bot` | Kanal für den nächsten 15-Uhr-Termin einstellen |
 | `[p]movies check` | Status anzeigen, ohne Filmabfrage oder Versand |
 | `[p]movies setchannel off` | Automatik abschalten und die gespeicherten Serverdaten von Movies entfernen |
 
-Für `setchannel` und `check` brauchst du **Server verwalten**. Manuelle
+Für `setchannel`, `preview` und `check` brauchst du **Server verwalten**. Manuelle
 Ansichten wie `[p]movies week` und `[p]movies test` können jederzeit Daten
 abrufen. Sie erscheinen im Aufrufkanal und lassen den Tagespost unverändert.
+
+### Den Tagespost jetzt prüfen
+
+Nach der Einrichtung ruft `[p]movies preview` die Starttermine bei TMDB
+frisch ab. Die Vorschau berücksichtigt den Einrichtungstag und überspringt
+alle schon gemeldeten Film-IDs, auch die von heute. Sie ist einmal pro Minute
+und Server möglich. Sie ersetzt keinen Beitrag und verändert weder den
+nächsten Termin noch die letzte automatische Prüfung in `[p]movies status`.
+Für einen einzelnen Film eignet sich `[p]movies search F1`.
 
 ## Wann erscheint ein Film?
 
@@ -108,6 +139,11 @@ abrufen. Sie erscheinen im Aufrufkanal und lassen den Tagespost unverändert.
 - Bei Treffern sendet der Bot eine gemeinsame Nachricht. Der Inhalt bleibt
   auf dem Stand dieser Prüfung. Ein weiterer Anbieter für einen bereits
   gemeldeten Film löst keine neue Meldung aus. Ohne Treffer bleibt der Kanal ruhig.
+- Bei mehreren passenden Ländern erscheint der Film einmal, mit dem neuesten
+  passenden Startdatum. Bei gleichem Datum hat Deutschland Vorrang. Zusätzlich
+  zeigt Movies die aktuellen Angebote mit deutscher Tonspur in den sechs
+  Auslandsmärkten. Die Historie verhindert doppelte Meldungen innerhalb des
+  siebentägigen Prüfzeitraums.
 - Hat die Moderation den Tagespost gelöscht, erstellt Movies am selben Tag
   keinen Ersatz. Ein Kanalwechsel oder eine Neueinrichtung nach `off` startet
   die Erfassung neu.
@@ -119,6 +155,26 @@ Digitalpremiere. Fehlende Einträge können eine Meldung verzögern oder verhind
 Die Suche zeigt verfügbare Anbieter auch dann, wenn ein Digitaldatum fehlt.
 Ein Angebot in Deutschland garantiert keine deutsche Tonspur.
 
+## Abrufe und Kontingent
+
+Ein [Filmabruf bei Movie of the Night](https://docs.movieofthenight.com/resource/shows)
+liefert die Angebote aller Länder gemeinsam. Der Bot verwendet bestätigte
+Tonspuren bis zu 24 Stunden im Speicher erneut, höchstens bis zum gemeldeten
+Ablauf des Angebots. Die normale Filmliste bleibt 15 Minuten im Speicher.
+Filme vom aktuellen Starttag prüft der Bot beim nächsten Tageslauf erneut,
+wenn noch keine Tonspur bestätigt wurde. Bei älteren Filmen ohne bestätigte
+deutsche Tonspur im Ausland und ohne Anbieter im Startland merkt sich der
+Bot die erfolglose Prüfung für 36 Stunden, auch über einen Neustart hinweg.
+Meldet TMDB einen Anbieter oder suchst du gezielt
+nach einem Film, greift nach dem kurzen Zwischenspeicher die neue Abfrage.
+Auch die Vorschau nutzt den Tonspurenspeicher.
+
+`[p]movies status` zeigt nach einem Abruf das verbleibende Kontingent,
+falls der Dienst es meldet. Bei abgelehntem Schlüssel, Ausfall oder
+erschöpftem Kontingent bleiben deutsche Treffer verfügbar. Manuelle
+Abfragen und der Prüfstatus weisen auf unvollständige Ergebnisse hin.
+Das Log enthält das Ergebnis der automatischen Prüfung auch an Tagen ohne Treffer.
+
 ## Quellen und Nutzung
 
 <img src="https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg" width="100" alt="TMDB">
@@ -128,7 +184,9 @@ This product uses the TMDB API but is not endorsed or certified by TMDB.
 [TMDB](https://www.themoviedb.org/) liefert Filmdaten und Poster. Bei den
 [Trailerlinks](https://developer.themoviedb.org/reference/movie-videos) bevorzugt
 der Bot deutsche YouTube-Trailer, danach englische. [JustWatch](https://www.justwatch.com/de)
-liefert die Anbieter über TMDB. Die IMDb-Bewertung kommt von
+liefert deutsche Anbieter über TMDB. Die Auslandsmärkte und ihre Tonspuren
+stammen von [Movie of the Night](https://www.movieofthenight.com/about/api).
+Die IMDb-Bewertung kommt von
 [OMDb](https://www.omdbapi.com/) unter [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
 Movies stellt den Dezimalpunkt als Komma dar.
 

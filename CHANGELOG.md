@@ -4,6 +4,12 @@
 
 ### Movies
 
+- Movie of the Night erweitert die Filmliste um AT, CH, US, GB, CA und AU.
+  Im Ausland zeigt Movies nur Angebote mit bestätigter deutscher Tonspur.
+  Deutsche Digitalstarts funktionieren weiterhin allein mit TMDB.
+- `[p]movies preview` prüft die noch ungemeldeten Starts im aktuellen Kanal,
+  ohne den 15-Uhr-Lauf zu verbrauchen. `[p]movies status` zeigt den Stand
+  der Zusatz-API. Auch leere Tagesprüfungen erscheinen im Log.
 - Neuer [Movies-Cog](docs/MOVIES.md) mit deutschen Digitalstarts, Plattformen
   nach Angebotsart, Postern, Genre, Laufzeit, FSK, Trailern und optionaler
   IMDb-Bewertung über OMDb.

@@ -5,7 +5,7 @@
 
 **Expenses** vergleicht Spielausgaben aus dem jeweils aufgerufenen Discord-Textkanal.
 Ein Klick wechselt zwischen Übersicht, Spieltabelle und einzelnen Einträgen.
-**Movies** meldet Digitalstarts in Deutschland und zeigt, wo die Filme laufen.
+**Movies** meldet deutsche Digitalstarts und auf Wunsch auch Auslandsstarts mit deutscher Tonspur.
 **Memes** verlinkt auf Wunsch öffentliche Reddit-Beiträge. Alle drei Cogs lassen
 sich unabhängig voneinander laden.
 
@@ -14,10 +14,14 @@ sich unabhängig voneinander laden.
 ## Movies in Discord
 
 `!movies` zeigt die heutigen Digitalstarts, `!movies week` die letzten sieben Tage.
-Mit `!movies search Dune` siehst du auch für ältere Filme die aktuellen deutschen
-Angebote. Die Karten gruppieren alle gemeldeten Plattformen nach Abo, kostenlosen
-und werbefinanzierten Angeboten, Leihe und Kauf. Dazu kommen Poster, Genre,
-Laufzeit, FSK, IMDb-Bewertung und Trailer, soweit verfügbar.
+Mit `!movies search Dune` findest du auch ältere Filme. Für Deutschland zeigt
+der Bot die Anbieter nach Abo, kostenlosen und werbefinanzierten Angeboten,
+Leihe und Kauf. Dazu kommen Poster, Genre, Laufzeit, FSK, IMDb und Trailer.
+
+Mit **Movie of the Night** prüft Movies zusätzlich Österreich, die Schweiz,
+die USA, Großbritannien, Kanada und Australien. Im Ausland zählt nur eine beim
+jeweiligen Anbieter bestätigte deutsche Tonspur. Ein ausländisches Angebot
+kann regional beschränkt sein.
 
 Die Filme stehen untereinander in einer Nachricht. Lange Listen wechseln
 automatisch in eine kompakte Ansicht. Für besonders viele Treffer kann der
@@ -26,7 +30,9 @@ dafür **Dateien anhängen**.
 
 Mit `!movies setchannel #bot` aktivierst du die Tagesliste. Der Bot prüft
 **täglich um 15:00 Uhr Berliner Zeit** und sendet bei neuen Filmen eine
-Nachricht. Ohne Treffer bleibt der Kanal ruhig.
+Nachricht. Ohne Treffer bleibt der Kanal ruhig. Mit `!movies preview` und dem
+Recht **Server verwalten** kannst du die nächste Liste im aktuellen Kanal prüfen. Der
+Termin und die bereits gemeldeten Filme bleiben unverändert.
 [Einrichtung, Beispiel und Quellen](docs/MOVIES.md)
 
 ## Expenses in Discord
@@ -179,7 +185,10 @@ lautet der Befehl `[p]reload expenses memes movies`. Optional übernimmt das ein
 2. Sende als Bot-Owner `[p]set api tmdb` per Direktnachricht und trage im
    Formular `token DEIN_LESETOKEN` ein. Für IMDb-Bewertungen richte mit
    `[p]set api omdb` auch `api_key DEIN_SCHLÜSSEL` ein.
-3. Teste im Serverkanal mit `[p]movies test`. Automatische Beiträge sind
+3. Optional für Auslandsstarts per DM `[p]set api movieofthenight` öffnen.
+   Im Formular `api_key DEIN_SCHLÜSSEL` für den Direktzugang oder
+   `rapidapi_key DEIN_SCHLÜSSEL` für RapidAPI eintragen.
+4. Teste im Serverkanal mit `[p]movies test`. Automatische Beiträge sind
    standardmäßig aus. [Anleitung und Schlüssel anfordern](docs/MOVIES.md)
 
 ### Memes ergänzen

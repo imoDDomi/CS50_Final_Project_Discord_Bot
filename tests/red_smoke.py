@@ -42,8 +42,11 @@ async def run():
         assert movies.poll.is_running()
         await bot.set_shared_api_tokens("tmdb", token="test-token")
         await bot.set_shared_api_tokens("omdb", api_key="fixture")
+        await bot.set_shared_api_tokens("movieofthenight", api_key="audio-only")
         catalog = await movies._api()
         assert catalog.keys.token == "test-token" and catalog.keys.omdb == "fixture"
+        assert catalog.keys.movieofthenight == "audio-only"
+        await movies.config.audio_misses.set({"124": 1896134400})
         await movies.config.guild_from_id(42).set(
             {
                 "started": "2026-01-03",
@@ -57,6 +60,10 @@ async def run():
         assert movies.session.closed and not movies.poll.is_running()
         current = bot.get_cog("Movies")
         assert current.poll.is_running()
+        assert await current.config.audio_misses() == {"124": 1896134400}
+        assert (await current._api()).availability.enabled
+        await bot.remove_shared_api_services("movieofthenight")
+        assert not (await current._api()).availability.enabled
         assert await current.config.guild_from_id(42).history() == {"2026-01-03": [124]}
         assert await current.config.guild_from_id(42).message_id() == 593
         assert memes.reddit is None and not memes.daily_post.is_running()
@@ -85,6 +92,7 @@ async def run():
                 "movies setchannel",
                 "movies week",
                 "movies test",
+                "movies preview",
                 "movies check",
                 "movies credits",
                 "movies status",
